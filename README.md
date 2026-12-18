@@ -7,12 +7,13 @@ An [Orca](https://onorca.dev) plugin that runs your front app without typing `np
 - **Folders of projects.** With no workspaces declared (even with no root `package.json`), every sub folder with its own `package.json`, up to three levels down, is a project. Each runs with its own package manager and installs in its own folder. `dist`, `build`, `node_modules` and similar folders are skipped. When the projects use different package managers, each section names its own.
 - **Monorepos.** The root and every workspace package (from `workspaces` in `package.json` or from `pnpm-workspace.yaml`) are scanned. Front sub projects are listed, each in a section that opens and closes; backends are left out. The root is listed when it has scripts and a sub project is front, since it often orchestrates them (`turbo dev`). The running project, or the only one, starts open; each worktree remembers the sections you open or close.
 - **One terminal per project.** Running another script of a project closes that project's terminal. The projects of a monorepo or a folder run side by side, each in its own terminal, and so do different worktrees; a dev server picks another port when one is taken. The running script is green, with ▶ and ■ side by side on every script; ■ turns red while it stops. *Stop all* in the panel header stops every project of the worktree.
-- **Missing dependencies.** When the worktree has no `node_modules`, the install runs first in the same terminal.
+- **Missing dependencies.** When a project has no `node_modules`, the install runs first in the same terminal.
+- **Force yes.** For 90 seconds after it starts a script, Front Runner answers `y` + Enter to every yes/no question the terminal asks, such as Angular's "Port 4200 is already in use. Would you like to use a different port? (Y/n)" or npx's "Ok to proceed? (y)". It answers each prompt once and leaves later ones to you. Turn it off with *Answer yes to prompts at launch* in the plugin's settings.
 - **Command palette.** *Front Runner: Run last script* and *Front Runner: Stop all servers*, which stops every project of the worktree. Outside a front project they answer "Front Runner: no front project in this worktree."
 
 No configuration file: everything comes from `package.json`.
 
-Needs Orca 1.4.259 or newer. Orca asks you to approve the plugin's access when you enable it: it reads your workspaces and their files, and opens, focuses and closes terminals.
+Needs Orca 1.4.259 or newer. Orca asks you to approve the plugin's access when you enable it: it reads your workspaces and their files, opens, focuses and closes terminals, reads the output of the terminals it starts and types `y` into their yes/no prompts, and keeps its own settings.
 
 Limitations: local worktrees only (not SSH hosts). On Windows, commands are joined with `;`, which PowerShell and Git Bash read but `cmd.exe` does not.
 

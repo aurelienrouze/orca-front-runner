@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "front-runner",
   "name": "Front Runner",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Runs any package.json script of the focused worktree in a terminal, with one click from the sidebar.",
   "author": {
     "name": "aurelienrouze"
@@ -37,12 +37,23 @@
         "title": "Front Runner: Stop all servers",
         "when": "workspace"
       }
+    ],
+    "settings": [
+      {
+        "key": "autoYes",
+        "title": "Answer yes to prompts at launch",
+        "description": "For 90 seconds after Front Runner starts a script, type y and Enter whenever its terminal asks a yes/no question, such as \"Port 4200 is already in use. Use another port? (Y/n)\".",
+        "type": "boolean",
+        "default": true
+      }
     ]
   },
   "capabilities": [
     { "kind": "workspace:read" },
     { "kind": "workspace:write" },
     { "kind": "terminal:send" },
-    { "kind": "storage:own" }
+    { "kind": "terminal:read" },
+    { "kind": "storage:own" },
+    { "kind": "settings:own" }
   ]
 }

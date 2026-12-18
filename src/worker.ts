@@ -6,6 +6,17 @@ import type { FrontRunnerState, JsonValue } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { resolve } from 'node:path'
 import { buildRunCommand, discoverProject, isInside, needsInstall } from './detect'
+import { isYesNoPrompt, lastLine } from './prompts'
+
+/**
+ * How the worker answers yes/no prompts in the terminals it starts: it reads the terminal every
+ * `pollMs` for `watchMs` after launch (prompts such as "port in use" come at start-up), and waits
+ * `settleMs` after an answer before reading again. Tests shorten them.
+ */
+export const promptTiming = { pollMs: 750, watchMs: 90_000, settleMs: 1_500 }
+
+/** The setting (contributes.settings) that turns the answers off. */
+const AUTO_YES = 'autoYes'
 
 /** storage key -> per-worktree records. */
 const RUNNING = 'running'
@@ -49,8 +60,62 @@ function worktreeRecords(value: unknown): WorktreeRunning {
   return records
 }
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
 export function createRunner(orca: OrcaWorkerApi, platform: string) {
   const host = orca.host
+  /** Terminals whose prompts are being watched; cleared when the worker stops. */
+  const watching = new Set<string>()
+
+  async function autoYesEnabled(): Promise<boolean> {
+    try {
+      return (await orca.settings.get(AUTO_YES)) !== false
+    } catch {
+      return true
+    }
+  }
+
+  /**
+   * Answers `y` + Enter to each yes/no prompt the terminal shows while it is watched. A prompt is
+   * answered once: the same last line at the same output length is not answered again. Stops
+   * after `watchMs`, when the terminal closes, or when the worker stops. Every host call is
+   * caught: an unhandled rejection in this background loop would end the worker.
+   */
+  async function answerPrompts(terminalId: string): Promise<void> {
+    watching.add(terminalId)
+    const deadline = Date.now() + promptTiming.watchMs
+    let answered = ''
+    try {
+      while (watching.has(terminalId) && Date.now() < deadline) {
+        await sleep(promptTiming.pollMs)
+        if (!watching.has(terminalId)) return
+        let lines: string[]
+        try {
+          lines = (await host.call('terminal.read', { terminalId, maxLines: 40 })).lines
+        } catch {
+          return // closed, or reading is refused: nothing left to answer
+        }
+        const line = lastLine(lines)
+        const signature = `${lines.length}:${line}`
+        if (!isYesNoPrompt(line) || signature === answered) continue
+        try {
+          await host.call('terminal.sendText', { terminalId, text: 'y', enter: true })
+          answered = signature
+          orca.log(`answered yes in ${terminalId}: ${line}`)
+        } catch (error) {
+          orca.log(`terminal.sendText ${terminalId}: ${String(error)}`)
+          return
+        }
+        await sleep(promptTiming.settleMs)
+      }
+    } finally {
+      watching.delete(terminalId)
+    }
+  }
+
+  function stopWatching(): void {
+    watching.clear()
+  }
 
   async function focusedWorkspace(): Promise<Workspace | null> {
     const context = await host.call('workspace.readContext')
@@ -134,6 +199,7 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
   }
 
   async function closeTerminal(record: Running): Promise<void> {
+    watching.delete(record.terminalId)
     try {
       await host.call('terminal.close', { terminalId: record.terminalId })
     } catch (error) {
@@ -200,6 +266,8 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     } catch (error) {
       orca.log(`terminal.focus ${terminalId}: ${String(error)}`)
     }
+    // Force yes: answer the prompts the script asks at start-up, in the background.
+    if (await autoYesEnabled()) void answerPrompts(terminalId)
 
     const records = await readRunning(workspace.id)
     records[projectKey(listed.dir)] = { terminalId, script, dir: listed.dir, relDir }
@@ -249,14 +317,23 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     return `Front Runner: stopped ${names.join(', ')}.`
   }
 
-  return { state, run, stop, runLast, stopCommand }
+  return { state, run, stop, runLast, stopCommand, stopWatching }
 }
+
+let current: ReturnType<typeof createRunner> | null = null
 
 export default function activate(orca: OrcaWorkerApi): void {
   const runner = createRunner(orca, process.platform)
+  current = runner
   orca.panels.handle('state.get', () => runner.state())
   orca.panels.handle('script.run', ({ dir, script }) => runner.run(dir, script))
   orca.panels.handle('script.stop', (input) => runner.stop(input?.dir))
   orca.commands.register('runLast', () => runner.runLast())
   orca.commands.register('stop', () => runner.stopCommand())
+}
+
+/** Ends the prompt watchers before Orca stops the worker. */
+export function deactivate(): void {
+  current?.stopWatching()
+  current = null
 }

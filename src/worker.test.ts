@@ -24,17 +24,36 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-/** A host with one focused local worktree; terminals live in `open`. */
+// Prompt watching in milliseconds, not seconds; deactivate() ends what is still watched.
+Object.assign(main.promptTiming, { pollMs: 5, watchMs: 300, settleMs: 10 })
+
+/**
+ * A host with one focused local worktree; terminals live in `open`, and what each one shows in
+ * `screens`. Typing into a terminal replaces a prompt with the answer, as prompt libraries do.
+ */
 function hostFor(
   path: string,
   extra: Record<string, unknown> = {},
-  seed: { storage?: Record<string, JsonValue>; open?: string[] } = {}
+  seed: { storage?: Record<string, JsonValue>; settings?: Record<string, JsonValue>; open?: string[] } = {}
 ) {
   const open = new Set<string>(seed.open ?? [])
+  const screens = new Map<string, string[]>()
+  const typed: { terminalId: string; text: string; enter?: boolean }[] = []
   let next = 1
   const host = mockHost({
     storage: seed.storage,
+    settings: seed.settings,
     results: {
+      'terminal.read': ({ terminalId }: { terminalId: string }) => {
+        if (!open.has(terminalId)) throw Object.assign(new Error('closed'), { code: 'invalid_params' })
+        return { lines: screens.get(terminalId) ?? [], truncated: false }
+      },
+      'terminal.sendText': (params: { terminalId: string; text: string; enter?: boolean }) => {
+        typed.push(params)
+        const screen = screens.get(params.terminalId) ?? []
+        screens.set(params.terminalId, [...screen.slice(0, -1), `${screen.at(-1) ?? ''} Yes`, 'compiling…'])
+        return { accepted: true }
+      },
       'workspace.readContext': { workspaceId: 'wt-1', branch: 'main', displayName: 'web', terminals: [] },
       'workspace.list': {
         workspaces: [
@@ -59,8 +78,75 @@ function hostFor(
       ...extra
     }
   })
-  return { host, open }
+  return { host, open, screens, typed }
 }
+
+const waitFor = async (check: () => boolean, ms = 400) => {
+  const end = Date.now() + ms
+  while (!check() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 5))
+  return check()
+}
+
+test('force yes: a yes/no prompt at launch is answered once with y + Enter', async () => {
+  const path = worktree()
+  const { host, screens, typed } = hostFor(path)
+  const worker = await mountWorker(main, { host })
+  await worker.request('script.run', { dir: path, script: 'dev' })
+  screens.set('term-1', ['> ng serve', '? Port 4200 is already in use.', 'Would you like to use a different port? (Y/n)'])
+
+  assert.ok(await waitFor(() => typed.length > 0), 'the prompt is answered')
+  assert.deepEqual(typed, [{ terminalId: 'term-1', text: 'y', enter: true }])
+  // The prompt is gone once answered: nothing more is typed.
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.equal(typed.length, 1)
+
+  // A second prompt later in start-up is answered too.
+  screens.set('term-1', [...(screens.get('term-1') ?? []), 'Ok to proceed? (y)'])
+  assert.ok(await waitFor(() => typed.length === 2))
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('force yes: ordinary output is never answered', async () => {
+  const path = worktree()
+  const { host, screens, typed } = hostFor(path)
+  const worker = await mountWorker(main, { host })
+  await worker.request('script.run', { dir: path, script: 'dev' })
+  screens.set('term-1', ['  VITE v8.4.3  ready in 312 ms', '  ➜  Local:   http://localhost:5173/'])
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(typed, [])
+  await worker.deactivate()
+})
+
+test('force yes: off when the setting is false', async () => {
+  const path = worktree()
+  const { host, screens, typed } = hostFor(path, {}, { settings: { autoYes: false } })
+  const worker = await mountWorker(main, { host })
+  await worker.request('script.run', { dir: path, script: 'dev' })
+  screens.set('term-1', ['Use another port? (Y/n)'])
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(typed, [])
+  assert.equal(host.callsOf('terminal.read').length, 0)
+  await worker.deactivate()
+})
+
+test('force yes: watching ends after the launch window, and when the terminal closes', async () => {
+  const path = worktree()
+  const { host, screens, typed } = hostFor(path)
+  const worker = await mountWorker(main, { host })
+  await worker.request('script.run', { dir: path, script: 'dev' })
+  await new Promise((resolve) => setTimeout(resolve, main.promptTiming.watchMs + 50))
+  screens.set('term-1', ['Use another port? (Y/n)'])
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(typed, [], 'a prompt after the launch window is left to the person')
+
+  await worker.request('script.run', { dir: path, script: 'build' }) // closes term-1, opens term-2
+  const reads = host.callsOf('terminal.read').length
+  await worker.request('script.stop', {})
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.ok(host.callsOf('terminal.read').length - reads <= 2, 'no more reads once term-2 closed')
+  await worker.deactivate()
+})
 
 test('lists the worktree scripts with the detected package manager', async () => {
   const path = worktree()
