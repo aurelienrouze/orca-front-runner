@@ -7,7 +7,7 @@ export type PackageManager = 'pnpm' | 'yarn' | 'bun' | 'npm'
 
 export type Script = { name: string; command: string }
 
-/** One folder with a package.json that has at least one script. */
+/** One folder with a package.json the panel lists. */
 export type ScriptPackage = {
   /** Absolute folder. */
   dir: string
@@ -15,13 +15,22 @@ export type ScriptPackage = {
   relDir: string
   /** package.json `name`, or the folder name when it has none. */
   name: string
-  /** In the order package.json lists them. */
+  /** The front tool its dependencies name, such as `Vite`; null for a root that only orchestrates. */
+  tech: string | null
+  /** In the order package.json lists them; may be empty for a front package. */
   scripts: Script[]
 }
 
+/**
+ * `no-package-json`: the worktree root has none. `no-front`: no package names a front tool,
+ * so nothing is listed. `ok`: `packages` holds the front packages (and an orchestrating root).
+ */
+export type ProjectStatus = 'no-package-json' | 'no-front' | 'ok'
+
 export type Project = {
   root: string
-  packageManager: PackageManager
+  status: ProjectStatus
+  packageManager: PackageManager | null
   packages: ScriptPackage[]
 }
 
@@ -30,6 +39,56 @@ type PackageJson = {
   scripts?: unknown
   workspaces?: unknown
   packageManager?: unknown
+  dependencies?: unknown
+  devDependencies?: unknown
+}
+
+/**
+ * The front tools that make a package a front project, and the name the panel shows. The first
+ * match wins, so meta-frameworks come before the libraries and bundlers they are built on (a
+ * Nuxt app also depends on `vue` and `vite`). Add a tool here: nothing else changes.
+ * A name ending in `/` matches every package of that scope.
+ */
+export const FRONT_TOOLS: readonly (readonly [dependency: string, label: string])[] = [
+  ['next', 'Next.js'],
+  ['nuxt', 'Nuxt'],
+  ['@sveltejs/kit', 'SvelteKit'],
+  ['astro', 'Astro'],
+  ['@remix-run/', 'Remix'],
+  ['gatsby', 'Gatsby'],
+  ['solid-start', 'SolidStart'],
+  ['expo', 'Expo'],
+  ['@angular/core', 'Angular'],
+  ['@angular/cli', 'Angular'],
+  ['react-scripts', 'Create React App'],
+  ['@vue/cli-service', 'Vue CLI'],
+  ['vite', 'Vite'],
+  ['parcel', 'Parcel'],
+  ['webpack-dev-server', 'webpack'],
+  ['vue', 'Vue'],
+  ['svelte', 'Svelte']
+]
+
+function dependencyNames(pkg: PackageJson): string[] {
+  const names: string[] = []
+  for (const field of [pkg.dependencies, pkg.devDependencies]) {
+    if (field !== null && typeof field === 'object' && !Array.isArray(field)) {
+      names.push(...Object.keys(field as Record<string, unknown>))
+    }
+  }
+  return names
+}
+
+/** The label of the first front tool in `dependencies` or `devDependencies`, or null. */
+export function detectFrontTech(pkg: PackageJson): string | null {
+  const names = dependencyNames(pkg)
+  for (const [dependency, label] of FRONT_TOOLS) {
+    const found = dependency.endsWith('/')
+      ? names.some((n) => n.startsWith(dependency))
+      : names.includes(dependency)
+    if (found) return label
+  }
+  return null
 }
 
 export function readPackageJson(dir: string): PackageJson | null {
@@ -178,31 +237,34 @@ export function findWorkspaceDirs(root: string, rootPkg: PackageJson | null): st
 function toPackage(root: string, dir: string, pkg: PackageJson): ScriptPackage {
   const relDir = relative(root, dir).split(sep).join('/') || '.'
   const name = typeof pkg.name === 'string' && pkg.name !== '' ? pkg.name : relDir === '.' ? 'root' : relDir
-  return { dir, relDir, name, scripts: listScripts(pkg) }
+  return { dir, relDir, name, tech: detectFrontTech(pkg), scripts: listScripts(pkg) }
 }
 
 /**
- * The root package when it has scripts. When the root has neither a `dev` nor a `start`
- * script, the workspace packages that have scripts are listed after it, so a monorepo whose
- * front app lives in `apps/web` still shows that app's scripts.
+ * Scans the root and every workspace package. Front packages (a front tool in their
+ * dependencies) are listed, root first. A root without a front tool is listed too when it has
+ * scripts and some workspace package is front, since it often orchestrates them (`turbo dev`).
+ * With no front package anywhere, nothing is listed.
  */
-export function discoverProject(root: string): Project | null {
+export function discoverProject(root: string): Project {
   const rootPkg = readPackageJson(root)
-  if (rootPkg === null) return null
-  const packages: ScriptPackage[] = []
-  const rootPackage = toPackage(root, root, rootPkg)
-  if (rootPackage.scripts.length > 0) packages.push(rootPackage)
+  if (rootPkg === null) return { root, status: 'no-package-json', packageManager: null, packages: [] }
 
-  const rootHasServer = rootPackage.scripts.some((s) => s.name === 'dev' || s.name === 'start')
-  if (!rootHasServer) {
-    for (const dir of findWorkspaceDirs(root, rootPkg)) {
-      const pkg = readPackageJson(dir)
-      if (pkg === null) continue
-      const found = toPackage(root, dir, pkg)
-      if (found.scripts.length > 0) packages.push(found)
-    }
+  const rootPackage = toPackage(root, root, rootPkg)
+  const subPackages: ScriptPackage[] = []
+  for (const dir of findWorkspaceDirs(root, rootPkg)) {
+    const pkg = readPackageJson(dir)
+    if (pkg !== null) subPackages.push(toPackage(root, dir, pkg))
   }
-  return { root, packageManager: detectPackageManager(root, rootPkg), packages }
+  const frontSubs = subPackages.filter((p) => p.tech !== null)
+  const rootListed =
+    rootPackage.tech !== null || (frontSubs.length > 0 && rootPackage.scripts.length > 0)
+  const packages = [...(rootListed ? [rootPackage] : []), ...frontSubs]
+
+  if (packages.length === 0 || packages.every((p) => p.tech === null)) {
+    return { root, status: 'no-front', packageManager: detectPackageManager(root, rootPkg), packages: [] }
+  }
+  return { root, status: 'ok', packageManager: detectPackageManager(root, rootPkg), packages }
 }
 
 /** Whether `dir` is `root` or inside it. */

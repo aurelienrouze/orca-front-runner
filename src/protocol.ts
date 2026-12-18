@@ -6,11 +6,19 @@ declare module 'orca' {
   type FrontRunnerState = {
     /** The focused worktree, or null when none is focused. */
     workspace: { id: string; name: string; path: string } | null
+    /**
+     * Why `packages` is empty: `no-package-json` (none at the worktree root) or `no-front` (no
+     * package names a front tool). Null when packages are listed, or nothing could be read.
+     */
+    empty: 'no-package-json' | 'no-front' | null
     packageManager: 'pnpm' | 'yarn' | 'bun' | 'npm' | null
+    /** The front packages, and the root when it orchestrates them. */
     packages: {
       dir: string
       relDir: string
       name: string
+      /** The detected front tool, such as `Vite`; null for an orchestrating root. */
+      tech: string | null
       scripts: { name: string; command: string }[]
     }[]
     /** The server this plugin started in the worktree, while its terminal is open. */
@@ -20,7 +28,7 @@ declare module 'orca' {
   }
 
   interface PluginRequests {
-    /** The focused worktree's scripts and what runs there. */
+    /** The focused worktree's front packages and what runs there. */
     'state.get': { output: FrontRunnerState }
     /** Stops the worktree's server, if any, then runs `script` of the package in `dir`. */
     'script.run': { input: { dir: string; script: string }; output: FrontRunnerState }

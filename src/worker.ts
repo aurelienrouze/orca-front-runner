@@ -3,18 +3,13 @@
 // Orca transpiles this file when it loads; it restarts on save, so state lives in storage.
 import type { FrontRunnerState, JsonValue } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
-import {
-  buildRunCommand,
-  discoverProject,
-  isInside,
-  needsInstall,
-  readPackageJson,
-  listScripts
-} from './detect'
+import { resolve } from 'node:path'
+import { buildRunCommand, discoverProject, isInside, needsInstall } from './detect'
 
 /** storage key -> per-worktree record. */
 const RUNNING = 'running'
 const LAST = 'last'
+const NO_FRONT = 'Front Runner: no front project in this worktree.'
 
 type Running = { terminalId: string; script: string; dir: string; relDir: string }
 type Last = { script: string; dir: string }
@@ -77,6 +72,7 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
   async function state(): Promise<FrontRunnerState> {
     const empty: FrontRunnerState = {
       workspace: null,
+      empty: null,
       packageManager: null,
       packages: [],
       running: null,
@@ -92,8 +88,9 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     const running = await liveRunning(workspace.id)
     return {
       ...base,
-      packageManager: project?.packageManager ?? null,
-      packages: project?.packages ?? [],
+      empty: project.status === 'ok' ? null : project.status,
+      packageManager: project.packageManager,
+      packages: project.packages,
       running:
         running === null
           ? null
@@ -124,12 +121,17 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     if (!isInside(workspace.path, dir)) {
       throw codedError('invalid_params', `${dir} is not inside ${workspace.path}.`)
     }
-    const pkg = readPackageJson(dir)
-    if (pkg === null || !listScripts(pkg).some((s) => s.name === script)) {
+    const project = discoverProject(workspace.path)
+    if (project.status !== 'ok' || project.packageManager === null) {
+      throw codedError('invalid_params', NO_FRONT)
+    }
+    const listed = project.packages.find((p) => resolve(p.dir) === resolve(dir))
+    if (listed === undefined) {
+      throw codedError('invalid_params', `${dir} is not a front project of this worktree.`)
+    }
+    if (!listed.scripts.some((s) => s.name === script)) {
       throw codedError('invalid_params', `No script "${script}" in ${dir}/package.json.`)
     }
-    const project = discoverProject(workspace.path)
-    if (project === null) throw codedError('invalid_params', 'The worktree has no package.json.')
 
     await stopIn(workspace.id)
 
@@ -141,7 +143,7 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
       install: needsInstall(workspace.path),
       platform
     })
-    const relDir = project.packages.find((p) => p.dir === dir)?.relDir ?? '.'
+    const relDir = listed.relDir
     const title = relDir === '.' ? script : `${script} (${relDir})`
     const { terminalId } = await host.call('terminal.create', {
       workspaceId: workspace.id,
@@ -174,9 +176,15 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     return state()
   }
 
+  /** Whether the focused local worktree has front packages; the palette commands need one. */
+  function isFront(workspace: Workspace): boolean {
+    return workspace.local && discoverProject(workspace.path).status === 'ok'
+  }
+
   async function runLast(): Promise<string> {
     const workspace = await focusedWorkspace()
     if (workspace === null) return 'Front Runner: no worktree is focused.'
+    if (!isFront(workspace)) return NO_FRONT
     const last = asRecord<Last>(await orca.storage.get(LAST))[workspace.id]
     if (last === undefined) {
       return 'Front Runner: pick a script in the Front Runner panel first.'
@@ -189,6 +197,7 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     const workspace = await focusedWorkspace()
     if (workspace === null) return 'Front Runner: no worktree is focused.'
     const running = await liveRunning(workspace.id)
+    if (running === null && !isFront(workspace)) return NO_FRONT
     if (running === null) return 'Front Runner: nothing is running in this worktree.'
     await stop()
     return `Front Runner: stopped ${running.script}.`

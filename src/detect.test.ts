@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, assert, test } from 'orca/testing'
 import {
   buildRunCommand,
+  detectFrontTech,
   detectPackageManager,
   discoverProject,
   isInside,
@@ -29,13 +30,16 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-test('lists every root script in file order', () => {
+const vite = { devDependencies: { vite: '^6.0.0' } }
+
+test('a front root lists every script in file order, with its tool', () => {
   const root = fixture({
-    'package.json': { name: 'web', scripts: { lint: 'eslint .', dev: 'vite', build: 'vite build' } }
+    'package.json': { name: 'web', ...vite, scripts: { lint: 'eslint .', dev: 'vite', build: 'vite build' } }
   })
   const project = discoverProject(root)
-  assert.ok(project)
+  assert.equal(project.status, 'ok')
   assert.equal(project.packages.length, 1)
+  assert.equal(project.packages[0]?.tech, 'Vite')
   assert.deepEqual(
     project.packages[0]?.scripts.map((s) => s.name),
     ['lint', 'dev', 'build']
@@ -43,8 +47,31 @@ test('lists every root script in file order', () => {
   assert.equal(project.packages[0]?.relDir, '.')
 })
 
-test('no package.json gives no project', () => {
-  assert.equal(discoverProject(fixture({ 'README.md': 'hi' })), null)
+test('no package.json: status no-package-json', () => {
+  const project = discoverProject(fixture({ 'README.md': 'hi' }))
+  assert.equal(project.status, 'no-package-json')
+  assert.deepEqual(project.packages, [])
+})
+
+test('a backend or CLI package is not front: status no-front, nothing listed', () => {
+  const root = fixture({
+    'package.json': { name: 'api', dependencies: { express: '^5' }, scripts: { dev: 'node --watch server.js' } }
+  })
+  const project = discoverProject(root)
+  assert.equal(project.status, 'no-front')
+  assert.deepEqual(project.packages, [])
+})
+
+test('meta-frameworks win over the libraries they build on', () => {
+  assert.equal(detectFrontTech({ dependencies: { nuxt: '3', vue: '3' }, devDependencies: { vite: '6' } }), 'Nuxt')
+  assert.equal(detectFrontTech({ dependencies: { next: '15', react: '19' } }), 'Next.js')
+  assert.equal(detectFrontTech({ devDependencies: { '@sveltejs/kit': '2', svelte: '5', vite: '6' } }), 'SvelteKit')
+  assert.equal(detectFrontTech({ dependencies: { '@remix-run/react': '2' } }), 'Remix')
+  assert.equal(detectFrontTech({ dependencies: { '@angular/core': '19' } }), 'Angular')
+  assert.equal(detectFrontTech({ dependencies: { react: '19' }, devDependencies: { 'react-scripts': '5' } }), 'Create React App')
+  assert.equal(detectFrontTech({ dependencies: { vue: '3' } }), 'Vue')
+  assert.equal(detectFrontTech({ dependencies: { react: '19', express: '5' } }), null)
+  assert.equal(detectFrontTech({}), null)
 })
 
 test('lockfile priority is pnpm, yarn, bun, npm, then npm', () => {
@@ -62,41 +89,58 @@ test('the packageManager field wins over lockfiles', () => {
   assert.equal(detectPackageManager(root, { packageManager: 'unknown@1' }), 'npm')
 })
 
-test('root without dev or start lists workspace packages (package.json workspaces)', () => {
+test('monorepo: orchestrating root, then front sub projects only', () => {
   const root = fixture({
-    'package.json': { name: 'mono', workspaces: ['apps/*', 'packages/ui'], scripts: { lint: 'turbo lint' } },
-    'apps/web/package.json': { name: 'web', scripts: { dev: 'next dev' } },
-    'apps/docs/package.json': { name: 'docs', scripts: { dev: 'astro dev' } },
-    'apps/empty/package.json': { name: 'empty' },
+    'package.json': { name: 'mono', workspaces: ['apps/*', 'packages/ui'], scripts: { dev: 'turbo dev' } },
+    'apps/web/package.json': { name: 'web', ...vite, scripts: { dev: 'vite' } },
+    'apps/api/package.json': { name: 'api', dependencies: { express: '5' }, scripts: { dev: 'node api.js' } },
+    'apps/blank/package.json': { name: 'blank', dependencies: { next: '15' } },
     'packages/ui/package.json': { name: 'ui', scripts: { build: 'tsc' } },
-    'apps/web/node_modules/x/package.json': { name: 'x', scripts: { dev: 'nope' } }
+    'apps/web/node_modules/x/package.json': { name: 'x', ...vite, scripts: { dev: 'nope' } }
   })
   const project = discoverProject(root)
-  assert.ok(project)
+  assert.equal(project.status, 'ok')
+  const [first, ...subs] = project.packages
+  assert.deepEqual([first?.relDir, first?.tech], ['.', null])
   assert.deepEqual(
-    project.packages.map((p) => p.relDir).sort(),
-    ['.', 'apps/docs', 'apps/web', 'packages/ui']
+    subs.map((p) => [p.relDir, p.tech]).sort(),
+    [
+      ['apps/blank', 'Next.js'],
+      ['apps/web', 'Vite']
+    ]
   )
+  // A front package without scripts is still listed; the panel says it has none.
+  assert.deepEqual(project.packages.find((p) => p.relDir === 'apps/blank')?.scripts, [])
 })
 
-test('root with a dev script does not search workspaces', () => {
+test('monorepo with no front package anywhere: no-front, the root is not listed', () => {
   const root = fixture({
-    'package.json': { workspaces: ['apps/*'], scripts: { dev: 'vite' } },
-    'apps/web/package.json': { scripts: { dev: 'next dev' } }
+    'package.json': { workspaces: ['services/*'], scripts: { dev: 'turbo dev' } },
+    'services/api/package.json': { dependencies: { fastify: '5' }, scripts: { dev: 'node .' } }
   })
-  assert.deepEqual(discoverProject(root)?.packages.map((p) => p.relDir), ['.'])
+  const project = discoverProject(root)
+  assert.equal(project.status, 'no-front')
+  assert.deepEqual(project.packages, [])
+})
+
+test('an orchestrating root without scripts is left out', () => {
+  const root = fixture({
+    'package.json': { workspaces: ['apps/*'] },
+    'apps/web/package.json': { ...vite, scripts: { dev: 'vite' } }
+  })
+  assert.deepEqual(discoverProject(root).packages.map((p) => p.relDir), ['apps/web'])
 })
 
 test('pnpm-workspace.yaml patterns, with ** and ! exclusions', () => {
   const root = fixture({
     'package.json': { name: 'mono' },
     'pnpm-workspace.yaml': "packages:\n  - 'apps/**'\n  - \"!apps/legacy\"\n# comment\ncatalog:\n  react: ^19\n",
-    'apps/web/package.json': { scripts: { dev: 'vite' } },
-    'apps/group/admin/package.json': { scripts: { start: 'react-scripts start' } },
-    'apps/legacy/package.json': { scripts: { start: 'old' } }
+    'apps/web/package.json': { ...vite, scripts: { dev: 'vite' } },
+    'apps/group/admin/package.json': { devDependencies: { 'react-scripts': '5' }, scripts: { start: 'react-scripts start' } },
+    'apps/legacy/package.json': { ...vite, scripts: { start: 'old' } }
   })
   assert.deepEqual(
-    discoverProject(root)?.packages.map((p) => p.relDir).sort(),
+    discoverProject(root).packages.map((p) => p.relDir).sort(),
     ['apps/group/admin', 'apps/web']
   )
 })

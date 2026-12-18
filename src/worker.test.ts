@@ -7,12 +7,12 @@ import * as main from './worker'
 
 const roots: string[] = []
 
-function worktree(): string {
+function worktree(dependencies: Record<string, string> = { vite: '^6.0.0' }): string {
   const root = mkdtempSync(join(tmpdir(), 'front-runner-wt-'))
   roots.push(root)
   writeFileSync(
     join(root, 'package.json'),
-    JSON.stringify({ name: 'web', scripts: { dev: 'vite', build: 'vite build' } })
+    JSON.stringify({ name: 'web', devDependencies: dependencies, scripts: { dev: 'vite', build: 'vite build' } })
   )
   writeFileSync(join(root, 'pnpm-lock.yaml'), '')
   mkdirSync(join(root, 'node_modules'))
@@ -63,6 +63,8 @@ test('lists the worktree scripts with the detected package manager', async () =>
   const state = await worker.request('state.get')
   assert.equal(state.workspace?.id, 'wt-1')
   assert.equal(state.packageManager, 'pnpm')
+  assert.equal(state.empty, null)
+  assert.equal(state.packages[0]?.tech, 'Vite')
   assert.deepEqual(state.packages[0]?.scripts.map((s) => s.name), ['dev', 'build'])
   assert.equal(state.running, null)
   assert.deepEqual(worker.refusals, [])
@@ -144,6 +146,31 @@ test('palette: run last script, then stop', async () => {
   assert.equal(await worker.command('runLast'), 'Front Runner: started build.')
   assert.equal(await worker.command('stop'), 'Front Runner: stopped build.')
   assert.equal(await worker.command('stop'), 'Front Runner: nothing is running in this worktree.')
+  await worker.deactivate()
+})
+
+test('a worktree without front tech lists nothing, and refuses runs and palette commands', async () => {
+  const path = worktree({ express: '^5' })
+  const { host } = hostFor(path)
+  const worker = await mountWorker(main, { host })
+  const state = await worker.request('state.get')
+  assert.equal(state.empty, 'no-front')
+  assert.deepEqual(state.packages, [])
+  await assert.rejects(worker.request('script.run', { dir: path, script: 'dev' }), /no front project/)
+  assert.equal(await worker.command('runLast'), 'Front Runner: no front project in this worktree.')
+  assert.equal(await worker.command('stop'), 'Front Runner: no front project in this worktree.')
+  assert.equal(host.callsOf('terminal.create').length, 0)
+  await worker.deactivate()
+})
+
+test('a worktree without package.json says so', async () => {
+  const path = worktree()
+  rmSync(join(path, 'package.json'))
+  const { host } = hostFor(path)
+  const worker = await mountWorker(main, { host })
+  const state = await worker.request('state.get')
+  assert.equal(state.empty, 'no-package-json')
+  assert.equal(state.packageManager, null)
   await worker.deactivate()
 })
 

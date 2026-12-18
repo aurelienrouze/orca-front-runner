@@ -1,12 +1,13 @@
 # Front Runner
 
-An [Orca](https://onorca.dev) plugin that runs your front app without typing `npm run dev`. Open the **Front Runner** panel in the right sidebar, and every script in the focused worktree's `package.json` is listed. Click one to run it in a terminal of that worktree.
+An [Orca](https://onorca.dev) plugin that runs your front app without typing `npm run dev`. Open the **Front Runner** panel in the right sidebar, and the focused worktree's front projects are listed with their `package.json` scripts. Click a script to run it in a terminal of that worktree.
 
+- **Front projects only.** A package counts as front when its `dependencies` or `devDependencies` name a front tool: Next.js, Nuxt, SvelteKit, Astro, Remix, Gatsby, SolidStart, Expo, Angular, Create React App, Vue CLI, Vite, Parcel, webpack-dev-server, Vue or Svelte (`FRONT_TOOLS` in `src/detect.ts`). The panel shows the detected tool next to each project. A worktree without one shows "No front tech detected, so no scripts are shown.", and one without `package.json` shows "No package.json detected." Orca cannot hide a plugin's sidebar icon, so the panel itself stays.
 - **Package manager.** The `packageManager` field wins when present. Otherwise the lockfile decides, in this order: `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`/`bun.lockb`, `package-lock.json`. With no lockfile, npm runs.
-- **Monorepos.** When the root `package.json` has neither a `dev` nor a `start` script, the workspace packages are listed too (from `workspaces` in `package.json` or from `pnpm-workspace.yaml`), with a picker.
+- **Monorepos.** The root and every workspace package (from `workspaces` in `package.json` or from `pnpm-workspace.yaml`) are scanned. Front sub projects are listed, each in a section that opens and closes; backends are left out. The root is listed when it has scripts and a sub project is front, since it often orchestrates them (`turbo dev`). The running project, or the only one, starts open; each worktree remembers the sections you open or close.
 - **One server per worktree.** Running another script closes the first one's terminal. Different worktrees run side by side; the dev server picks another port when one is taken.
 - **Missing dependencies.** When the worktree has no `node_modules`, the install runs first in the same terminal.
-- **Command palette.** *Front Runner: Run last script* and *Front Runner: Stop server*.
+- **Command palette.** *Front Runner: Run last script* and *Front Runner: Stop server*. Outside a front project they answer "Front Runner: no front project in this worktree."
 
 No configuration file: everything comes from `package.json`.
 
