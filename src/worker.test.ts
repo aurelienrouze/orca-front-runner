@@ -27,6 +27,18 @@ afterEach(() => {
 // Prompt watching in milliseconds, not seconds; deactivate() ends what is still watched.
 Object.assign(main.promptTiming, { pollMs: 5, watchMs: 300, settleMs: 10 })
 
+/** Pages the worker opened; no test launches a real browser. */
+const pagesOpened: { url: string; worktreePath: string }[] = []
+let openResult: () => Promise<'orca' | 'system'> = async () => 'orca'
+main.opener.open = async (url, worktreePath) => {
+  pagesOpened.push({ url, worktreePath })
+  return openResult()
+}
+afterEach(() => {
+  pagesOpened.splice(0)
+  openResult = async () => 'orca'
+})
+
 /**
  * A host with one focused local worktree; terminals live in `open`, and what each one shows in
  * `screens`. Typing into a terminal replaces a prompt with the answer, as prompt libraries do.
@@ -107,6 +119,63 @@ test('force yes: a yes/no prompt at launch is answered once with y + Enter', asy
   await worker.deactivate()
 })
 
+test('open browser: the local address the server prints is opened once, in its worktree', async () => {
+  const path = worktree()
+  const { host, screens } = hostFor(path)
+  const worker = await mountWorker(main, { host })
+  await worker.request('script.run', { dir: path, script: 'dev' })
+  screens.set('term-1', ['> vite', '  VITE v8.4.3  ready in 312 ms'])
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.deepEqual(pagesOpened, [], 'nothing before the address is printed')
+
+  screens.set('term-1', [
+    ...(screens.get('term-1') ?? []),
+    '  ➜  Local:   http://localhost:5173/',
+    '  ➜  Network: http://192.168.1.20:5173/'
+  ])
+  assert.ok(await waitFor(() => pagesOpened.length > 0))
+  assert.deepEqual(pagesOpened, [{ url: 'http://localhost:5173/', worktreePath: path }])
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.equal(pagesOpened.length, 1, 'opened once per launch')
+  assert.ok(worker.logs.some((l) => l.includes("opened http://localhost:5173/ in Orca's browser")))
+  await worker.deactivate()
+})
+
+test('open browser: the address after a "port in use" answer is the one opened', async () => {
+  const path = worktree()
+  const { host, screens, typed } = hostFor(path)
+  const worker = await mountWorker(main, { host })
+  await worker.request('script.run', { dir: path, script: 'dev' })
+  screens.set('term-1', ['? Port 4200 is already in use.', 'Would you like to use a different port? (Y/n)'])
+  assert.ok(await waitFor(() => typed.length === 1))
+  screens.set('term-1', [...(screens.get('term-1') ?? []), 'Local: http://localhost:4201/'])
+  assert.ok(await waitFor(() => pagesOpened.length === 1))
+  assert.equal(pagesOpened[0]?.url, 'http://localhost:4201/')
+  await worker.deactivate()
+})
+
+test('open browser: off when the setting is false; a failure is logged, not thrown', async () => {
+  const path = worktree()
+  const off = hostFor(path, {}, { settings: { openBrowser: false, autoYes: false } })
+  const quiet = await mountWorker(main, { host: off.host })
+  await quiet.request('script.run', { dir: path, script: 'dev' })
+  off.screens.set('term-1', ['Local: http://localhost:5173/'])
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(pagesOpened, [])
+  assert.equal(off.host.callsOf('terminal.read').length, 0, 'nothing to watch with both settings off')
+  await quiet.deactivate()
+
+  openResult = async () => {
+    throw new Error('no browser')
+  }
+  const on = hostFor(path)
+  const failing = await mountWorker(main, { host: on.host })
+  await failing.request('script.run', { dir: path, script: 'dev' })
+  on.screens.set('term-1', ['Local: http://localhost:5173/'])
+  assert.ok(await waitFor(() => failing.logs.some((l) => l.includes('could not open http://localhost:5173/'))))
+  await failing.deactivate()
+})
+
 test('force yes: ordinary output is never answered', async () => {
   const path = worktree()
   const { host, screens, typed } = hostFor(path)
@@ -126,7 +195,7 @@ test('force yes: off when the setting is false', async () => {
   screens.set('term-1', ['Use another port? (Y/n)'])
   await new Promise((resolve) => setTimeout(resolve, 60))
   assert.deepEqual(typed, [])
-  assert.equal(host.callsOf('terminal.read').length, 0)
+  assert.deepEqual(host.callsOf('terminal.sendText'), [], 'the browser watch still reads, but never types')
   await worker.deactivate()
 })
 

@@ -6,17 +6,22 @@ import type { FrontRunnerState, JsonValue } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { resolve } from 'node:path'
 import { buildRunCommand, discoverProject, isInside, needsInstall } from './detect'
+import { opener } from './browser'
 import { isYesNoPrompt, lastLine } from './prompts'
+import { findServerUrl } from './urls'
+
+export { opener }
 
 /**
- * How the worker answers yes/no prompts in the terminals it starts: it reads the terminal every
+ * How the worker watches the terminals it starts (yes/no prompts, the server address): it reads every
  * `pollMs` for `watchMs` after launch (prompts such as "port in use" come at start-up), and waits
  * `settleMs` after an answer before reading again. Tests shorten them.
  */
 export const promptTiming = { pollMs: 750, watchMs: 90_000, settleMs: 1_500 }
 
-/** The setting (contributes.settings) that turns the answers off. */
+/** Settings (contributes.settings), both on by default. */
 const AUTO_YES = 'autoYes'
+const OPEN_BROWSER = 'openBrowser'
 
 /** storage key -> per-worktree records. */
 const RUNNING = 'running'
@@ -67,34 +72,52 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
   /** Terminals whose prompts are being watched; cleared when the worker stops. */
   const watching = new Set<string>()
 
-  async function autoYesEnabled(): Promise<boolean> {
+  /** A boolean setting; true when unset or unreadable, as both settings default to true. */
+  async function settingOn(key: string): Promise<boolean> {
     try {
-      return (await orca.settings.get(AUTO_YES)) !== false
+      return (await orca.settings.get(key)) !== false
     } catch {
       return true
     }
   }
 
   /**
-   * Answers `y` + Enter to each yes/no prompt the terminal shows while it is watched. A prompt is
-   * answered once: the same last line at the same output length is not answered again. Stops
-   * after `watchMs`, when the terminal closes, or when the worker stops. Every host call is
-   * caught: an unhandled rejection in this background loop would end the worker.
+   * Watches a terminal the plugin just started, for `watchMs`:
+   * - with `autoYes`, answers `y` + Enter to each yes/no prompt, once per prompt (the same last
+   *   line at the same output length is not answered again);
+   * - with `openBrowser`, opens the first local address the server prints, once.
+   * Stops when both are done, after `watchMs`, when the terminal closes, or when the worker
+   * stops. Every host call is caught: an unhandled rejection in this background loop would end
+   * the worker.
    */
-  async function answerPrompts(terminalId: string): Promise<void> {
+  async function watchLaunch(
+    terminalId: string,
+    want: { autoYes: boolean; openBrowser: boolean; worktreePath: string }
+  ): Promise<void> {
     watching.add(terminalId)
     const deadline = Date.now() + promptTiming.watchMs
     let answered = ''
+    let needsBrowser = want.openBrowser
     try {
-      while (watching.has(terminalId) && Date.now() < deadline) {
+      while (watching.has(terminalId) && Date.now() < deadline && (want.autoYes || needsBrowser)) {
         await sleep(promptTiming.pollMs)
         if (!watching.has(terminalId)) return
         let lines: string[]
         try {
-          lines = (await host.call('terminal.read', { terminalId, maxLines: 40 })).lines
+          lines = (await host.call('terminal.read', { terminalId, maxLines: 200 })).lines
         } catch {
-          return // closed, or reading is refused: nothing left to answer
+          return // closed, or reading is refused: nothing left to watch
         }
+
+        if (needsBrowser) {
+          const url = findServerUrl(lines)
+          if (url !== null) {
+            needsBrowser = false
+            void openPage(url, want.worktreePath)
+          }
+        }
+
+        if (!want.autoYes) continue
         const line = lastLine(lines)
         const signature = `${lines.length}:${line}`
         if (!isYesNoPrompt(line) || signature === answered) continue
@@ -110,6 +133,15 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
       }
     } finally {
       watching.delete(terminalId)
+    }
+  }
+
+  async function openPage(url: string, worktreePath: string): Promise<void> {
+    try {
+      const where = await opener.open(url, worktreePath, platform, (m) => orca.log(m))
+      orca.log(`opened ${url} in ${where === 'orca' ? "Orca's browser" : 'the default browser'}`)
+    } catch (error) {
+      orca.log(`could not open ${url}: ${String(error)}`)
     }
   }
 
@@ -266,8 +298,14 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     } catch (error) {
       orca.log(`terminal.focus ${terminalId}: ${String(error)}`)
     }
-    // Force yes: answer the prompts the script asks at start-up, in the background.
-    if (await autoYesEnabled()) void answerPrompts(terminalId)
+    // In the background: answer the prompts the script asks at start-up (force yes), and open
+    // the server's page once it prints its address.
+    const want = {
+      autoYes: await settingOn(AUTO_YES),
+      openBrowser: await settingOn(OPEN_BROWSER),
+      worktreePath: workspace.path
+    }
+    if (want.autoYes || want.openBrowser) void watchLaunch(terminalId, want)
 
     const records = await readRunning(workspace.id)
     records[projectKey(listed.dir)] = { terminalId, script, dir: listed.dir, relDir }

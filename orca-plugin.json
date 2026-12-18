@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "front-runner",
   "name": "Front Runner",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Runs any package.json script of the focused worktree in a terminal, with one click from the sidebar.",
   "author": {
     "name": "aurelienrouze"
@@ -43,6 +43,13 @@
         "key": "autoYes",
         "title": "Answer yes to prompts at launch",
         "description": "For 90 seconds after Front Runner starts a script, type y and Enter whenever its terminal asks a yes/no question, such as \"Port 4200 is already in use. Use another port? (Y/n)\".",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "openBrowser",
+        "title": "Open the browser when a server starts",
+        "description": "When a script Front Runner starts prints its local address (such as http://localhost:5173/) within 90 seconds, open it once in a tab of Orca's browser in the same worktree, or in the default browser if that fails.",
         "type": "boolean",
         "default": true
       }
