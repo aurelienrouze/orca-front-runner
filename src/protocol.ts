@@ -11,6 +11,7 @@ declare module 'orca' {
      * package names a front tool). Null when packages are listed, or nothing could be read.
      */
     empty: 'no-package-json' | 'no-front' | null
+    /** The package manager every listed package shares; null when they differ or none is listed. */
     packageManager: 'pnpm' | 'yarn' | 'bun' | 'npm' | null
     /** The front packages, and the root when it orchestrates them. */
     packages: {
@@ -19,6 +20,8 @@ declare module 'orca' {
       name: string
       /** The detected front tool, such as `Vite`; null for an orchestrating root. */
       tech: string | null
+      /** What runs its scripts; independent projects in one folder can each have their own. */
+      packageManager: 'pnpm' | 'yarn' | 'bun' | 'npm'
       scripts: { name: string; command: string }[]
     }[]
     /** The server this plugin started in the worktree, while its terminal is open. */

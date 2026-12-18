@@ -20,18 +20,19 @@ export default defineCheck({
         running: { script: 'dev', relDir: 'apps/web', terminalId: 't1' },
         error: null,
         packages: [
-          { dir: '/repo', relDir: '.', name: 'mono', tech: null, scripts: [{ name: 'dev', command: 'turbo dev' }] },
+          { dir: '/repo', relDir: '.', name: 'mono', tech: null, packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'turbo dev' }] },
           {
             dir: '/repo/apps/web',
             relDir: 'apps/web',
             name: 'web',
             tech: 'Vite',
+            packageManager: 'pnpm',
             scripts: [
               { name: 'dev', command: 'vite' },
               { name: 'build', command: 'vite build' }
             ]
           },
-          { dir: '/repo/apps/blank', relDir: 'apps/blank', name: 'blank', tech: 'Next.js', scripts: [] }
+          { dir: '/repo/apps/blank', relDir: 'apps/blank', name: 'blank', tech: 'Next.js', packageManager: 'pnpm', scripts: [] }
         ]
       }
     }

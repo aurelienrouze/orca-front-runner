@@ -131,6 +131,81 @@ test('an orchestrating root without scripts is left out', () => {
   assert.deepEqual(discoverProject(root).packages.map((p) => p.relDir), ['apps/web'])
 })
 
+test('a folder of independent projects (no root package.json) lists each front project', () => {
+  // The layout of a folder like TEST/: angular-hello-world, react-hello-world, vue-hello-world.
+  const root = fixture({
+    'angular-hello-world/package.json': {
+      name: 'angular-hello-world',
+      packageManager: 'npm@11.19.1',
+      scripts: { ng: 'ng', start: 'ng serve', build: 'ng build' },
+      dependencies: { '@angular/core': '^22.3.0' },
+      devDependencies: { '@angular/cli': '^22.3.2' }
+    },
+    'angular-hello-world/package-lock.json': '{}',
+    'react-hello-world/package.json': {
+      name: 'react-hello-world',
+      scripts: { dev: 'vite', build: 'vite build' },
+      dependencies: { react: '^19' },
+      devDependencies: { vite: '^8' }
+    },
+    'react-hello-world/package-lock.json': '{}',
+    'react-hello-world/dist/package.json': { ...vite, scripts: { dev: 'built copy' } },
+    'react-hello-world/src/inner/package.json': { ...vite, scripts: { dev: 'nested' } },
+    'vue-hello-world/package.json': {
+      name: 'vue-hello-world',
+      scripts: { dev: 'vite' },
+      dependencies: { vue: '^3' },
+      devDependencies: { vite: '^8' }
+    },
+    'vue-hello-world/yarn.lock': '',
+    'api/package.json': { dependencies: { express: '5' }, scripts: { dev: 'node .' } }
+  })
+  const project = discoverProject(root)
+  assert.equal(project.status, 'ok')
+  assert.deepEqual(
+    project.packages.map((p) => [p.relDir, p.tech, p.packageManager]),
+    [
+      ['angular-hello-world', 'Angular', 'npm'],
+      ['react-hello-world', 'Vite', 'npm'],
+      ['vue-hello-world', 'Vue', 'yarn']
+    ]
+  )
+  // Each project installs in its own folder; they do not share one package manager.
+  assert.deepEqual(
+    project.packages.map((p) => p.installDir),
+    project.packages.map((p) => p.dir)
+  )
+  assert.equal(project.packageManager, null)
+  assert.deepEqual(project.packages[0]?.scripts.map((s) => s.name), ['ng', 'start', 'build'])
+})
+
+test('projects are found up to three levels down, not deeper', () => {
+  const root = fixture({
+    'a/b/web/package.json': { ...vite, scripts: { dev: 'vite' } },
+    'a/b/c/deep/package.json': { ...vite, scripts: { dev: 'vite' } }
+  })
+  assert.deepEqual(discoverProject(root).packages.map((p) => p.relDir), ['a/b/web'])
+})
+
+test('a folder of backend projects only is no-front; an empty folder is no-package-json', () => {
+  assert.equal(
+    discoverProject(fixture({ 'api/package.json': { dependencies: { express: '5' } } })).status,
+    'no-front'
+  )
+  assert.equal(discoverProject(fixture({ 'docs/README.md': 'hi' })).status, 'no-package-json')
+})
+
+test('workspace members share the root package manager and install from the root', () => {
+  const root = fixture({
+    'package.json': { workspaces: ['apps/*'] },
+    'pnpm-lock.yaml': '',
+    'apps/web/package.json': { ...vite, scripts: { dev: 'vite' } }
+  })
+  const [web] = discoverProject(root).packages
+  assert.equal(web?.packageManager, 'pnpm')
+  assert.equal(web?.installDir, root)
+})
+
 test('pnpm-workspace.yaml patterns, with ** and ! exclusions', () => {
   const root = fixture({
     'package.json': { name: 'mono' },

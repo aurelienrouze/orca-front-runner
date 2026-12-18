@@ -8,6 +8,7 @@ const web: FrontRunnerState['packages'][number] = {
   relDir: '.',
   name: 'web',
   tech: 'Vite',
+  packageManager: 'pnpm',
   scripts: [
     { name: 'dev', command: 'vite' },
     { name: 'build', command: 'vite build' }
@@ -26,9 +27,9 @@ const base: FrontRunnerState = {
 const monorepo: FrontRunnerState = {
   ...base,
   packages: [
-    { dir: '/repo', relDir: '.', name: 'mono', tech: null, scripts: [{ name: 'dev', command: 'turbo dev' }] },
+    { dir: '/repo', relDir: '.', name: 'mono', tech: null, packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'turbo dev' }] },
     { ...web, dir: '/repo/apps/web', relDir: 'apps/web' },
-    { dir: '/repo/apps/blank', relDir: 'apps/blank', name: 'blank', tech: 'Next.js', scripts: [] }
+    { dir: '/repo/apps/blank', relDir: 'apps/blank', name: 'blank', tech: 'Next.js', packageManager: 'pnpm', scripts: [] }
   ]
 }
 

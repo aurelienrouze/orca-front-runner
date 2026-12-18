@@ -50,17 +50,18 @@ export function setup(ctx: PanelContext): void {
   void refresh()
 }
 
-function sectionTitle(pkg: Package): string {
+/** `web (apps/web) · Vite`, plus the package manager when the projects do not share one. */
+function sectionTitle(pkg: Package, withManager: boolean): string {
   const where = pkg.relDir === '.' ? `${pkg.name} (root)` : `${pkg.name} (${pkg.relDir})`
-  return pkg.tech === null ? where : `${where} · ${pkg.tech}`
+  return [where, pkg.tech, withManager ? pkg.packageManager : null].filter((part) => part !== null).join(' · ')
 }
 
 /** A plain function, not a component: Orca draws only its own catalog components. */
-function section(pkg: Package, open: boolean, running: FrontRunnerState['running']) {
+function section(pkg: Package, open: boolean, running: FrontRunnerState['running'], withManager: boolean) {
   return (
     <Collapsible
       key={pkg.dir}
-      title={sectionTitle(pkg)}
+      title={sectionTitle(pkg, withManager)}
       open={open}
       onChange={(next) => update(opened, (all) => ({ ...all, [pkg.dir]: next }))}
     >
@@ -146,7 +147,9 @@ export default function Panel() {
 
       {packages.length === 0 ? null : (
         <Stack gap="sm">
-          {packages.map((pkg) => section(pkg, choices[pkg.dir] ?? openByDefault(pkg), running))}
+          {packages.map((pkg) =>
+            section(pkg, choices[pkg.dir] ?? openByDefault(pkg), running, current.packageManager === null)
+          )}
         </Stack>
       )}
 

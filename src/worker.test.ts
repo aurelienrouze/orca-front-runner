@@ -163,6 +163,30 @@ test('a worktree without front tech lists nothing, and refuses runs and palette 
   await worker.deactivate()
 })
 
+test('a folder of independent projects runs each with its own package manager and install folder', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'front-runner-folder-'))
+  roots.push(root)
+  mkdirSync(join(root, 'vue-app'))
+  writeFileSync(
+    join(root, 'vue-app', 'package.json'),
+    JSON.stringify({ dependencies: { vue: '3' }, devDependencies: { vite: '8' }, scripts: { dev: 'vite' } })
+  )
+  writeFileSync(join(root, 'vue-app', 'yarn.lock'), '')
+  const { host } = hostFor(root)
+  const worker = await mountWorker(main, { host })
+  const app = join(root, 'vue-app')
+  const state = await worker.request('state.get')
+  assert.deepEqual(state.packages.map((p) => p.relDir), ['vue-app'])
+
+  await worker.request('script.run', { dir: app, script: 'dev' })
+  const [created] = host.callsOf('terminal.create') as { command: string }[]
+  // No node_modules in vue-app: yarn installs there, not at the folder root.
+  const sep = process.platform === 'win32' ? '; ' : ' && '
+  assert.ok(created?.command.includes(`cd "${app}"${sep}yarn install`), created?.command)
+  assert.match(created?.command ?? '', /yarn run dev$/)
+  await worker.deactivate()
+})
+
 test('a worktree without package.json says so', async () => {
   const path = worktree()
   rmSync(join(path, 'package.json'))

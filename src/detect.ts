@@ -19,17 +19,23 @@ export type ScriptPackage = {
   tech: string | null
   /** In the order package.json lists them; may be empty for a front package. */
   scripts: Script[]
+  /** What runs its scripts: the workspace root's for a workspace member, its own otherwise. */
+  packageManager: PackageManager
+  /** Where `install` runs when node_modules is missing: the workspace root, or its own folder. */
+  installDir: string
 }
 
 /**
- * `no-package-json`: the worktree root has none. `no-front`: no package names a front tool,
- * so nothing is listed. `ok`: `packages` holds the front packages (and an orchestrating root).
+ * `no-package-json`: no package.json at the root or in its sub folders. `no-front`: no package
+ * names a front tool, so nothing is listed. `ok`: `packages` holds the front packages (and an
+ * orchestrating root).
  */
 export type ProjectStatus = 'no-package-json' | 'no-front' | 'ok'
 
 export type Project = {
   root: string
   status: ProjectStatus
+  /** The package manager every listed package shares, or null when they differ or none is listed. */
   packageManager: PackageManager | null
   packages: ScriptPackage[]
 }
@@ -62,11 +68,12 @@ export const FRONT_TOOLS: readonly (readonly [dependency: string, label: string]
   ['@angular/cli', 'Angular'],
   ['react-scripts', 'Create React App'],
   ['@vue/cli-service', 'Vue CLI'],
+  // UI frameworks before the bundlers they run on: a Vue app on Vite reads "Vue".
+  ['vue', 'Vue'],
+  ['svelte', 'Svelte'],
   ['vite', 'Vite'],
   ['parcel', 'Parcel'],
-  ['webpack-dev-server', 'webpack'],
-  ['vue', 'Vue'],
-  ['svelte', 'Svelte']
+  ['webpack-dev-server', 'webpack']
 ]
 
 function dependencyNames(pkg: PackageJson): string[] {
@@ -234,37 +241,95 @@ export function findWorkspaceDirs(root: string, rootPkg: PackageJson | null): st
   return dirs
 }
 
-function toPackage(root: string, dir: string, pkg: PackageJson): ScriptPackage {
+/** How deep below the root independent projects are looked for. */
+export const PROJECT_SCAN_DEPTH = 3
+/** Output and cache folders that never hold a project of their own. */
+const SCAN_SKIP = new Set(['dist', 'build', 'out', 'coverage', 'vendor', 'tmp', 'temp'])
+
+/**
+ * Independent projects: sub folders with their own package.json, up to `PROJECT_SCAN_DEPTH`
+ * levels down, in name order. A folder with a package.json is a project, so its own sub folders
+ * (`src`, `public`, ...) are not searched further.
+ */
+export function findProjectDirs(root: string, depth = PROJECT_SCAN_DEPTH): string[] {
+  const found: string[] = []
+  const walk = (dir: string, level: number) => {
+    if (level > depth) return
+    for (const sub of subdirs(dir).sort()) {
+      if (SCAN_SKIP.has(sub.slice(dir.length + 1))) continue
+      if (existsSync(join(sub, 'package.json'))) found.push(sub)
+      else walk(sub, level + 1)
+    }
+  }
+  walk(root, 1)
+  return found
+}
+
+function toPackage(
+  root: string,
+  dir: string,
+  pkg: PackageJson,
+  packageManager: PackageManager,
+  installDir: string
+): ScriptPackage {
   const relDir = relative(root, dir).split(sep).join('/') || '.'
   const name = typeof pkg.name === 'string' && pkg.name !== '' ? pkg.name : relDir === '.' ? 'root' : relDir
-  return { dir, relDir, name, tech: detectFrontTech(pkg), scripts: listScripts(pkg) }
+  return {
+    dir,
+    relDir,
+    name,
+    tech: detectFrontTech(pkg),
+    scripts: listScripts(pkg),
+    packageManager,
+    installDir
+  }
 }
 
 /**
- * Scans the root and every workspace package. Front packages (a front tool in their
- * dependencies) are listed, root first. A root without a front tool is listed too when it has
- * scripts and some workspace package is front, since it often orchestrates them (`turbo dev`).
+ * Finds the front packages of a worktree, in one of two layouts:
+ * - **Workspaces** (`workspaces` in package.json, or pnpm-workspace.yaml): the members, which
+ *   share the root's package manager and install from the root.
+ * - **A folder of projects** (no workspaces declared): every sub folder with its own
+ *   package.json, each with its own package manager and node_modules.
+ * Front packages are listed, root first. A root without a front tool is listed too when it has
+ * scripts and some sub package is front, since it often orchestrates them (`turbo dev`).
  * With no front package anywhere, nothing is listed.
  */
 export function discoverProject(root: string): Project {
   const rootPkg = readPackageJson(root)
-  if (rootPkg === null) return { root, status: 'no-package-json', packageManager: null, packages: [] }
+  const rootManager = detectPackageManager(root, rootPkg)
+  const isWorkspace = workspacePatterns(root, rootPkg).length > 0
 
-  const rootPackage = toPackage(root, root, rootPkg)
   const subPackages: ScriptPackage[] = []
-  for (const dir of findWorkspaceDirs(root, rootPkg)) {
-    const pkg = readPackageJson(dir)
-    if (pkg !== null) subPackages.push(toPackage(root, dir, pkg))
+  if (isWorkspace) {
+    for (const dir of findWorkspaceDirs(root, rootPkg)) {
+      const pkg = readPackageJson(dir)
+      if (pkg !== null) subPackages.push(toPackage(root, dir, pkg, rootManager, root))
+    }
+  } else {
+    for (const dir of findProjectDirs(root)) {
+      const pkg = readPackageJson(dir)
+      if (pkg !== null) subPackages.push(toPackage(root, dir, pkg, detectPackageManager(dir, pkg), dir))
+    }
   }
+
+  if (rootPkg === null && subPackages.length === 0) {
+    return { root, status: 'no-package-json', packageManager: null, packages: [] }
+  }
+
+  const rootPackage = rootPkg === null ? null : toPackage(root, root, rootPkg, rootManager, root)
   const frontSubs = subPackages.filter((p) => p.tech !== null)
   const rootListed =
-    rootPackage.tech !== null || (frontSubs.length > 0 && rootPackage.scripts.length > 0)
-  const packages = [...(rootListed ? [rootPackage] : []), ...frontSubs]
+    rootPackage !== null &&
+    (rootPackage.tech !== null || (frontSubs.length > 0 && rootPackage.scripts.length > 0))
+  const packages = [...(rootListed && rootPackage !== null ? [rootPackage] : []), ...frontSubs]
 
   if (packages.length === 0 || packages.every((p) => p.tech === null)) {
-    return { root, status: 'no-front', packageManager: detectPackageManager(root, rootPkg), packages: [] }
+    return { root, status: 'no-front', packageManager: null, packages: [] }
   }
-  return { root, status: 'ok', packageManager: detectPackageManager(root, rootPkg), packages }
+  const managers = new Set(packages.map((p) => p.packageManager))
+  const shared = managers.size === 1 ? (packages[0]?.packageManager ?? null) : null
+  return { root, status: 'ok', packageManager: shared, packages }
 }
 
 /** Whether `dir` is `root` or inside it. */

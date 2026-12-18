@@ -122,9 +122,7 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
       throw codedError('invalid_params', `${dir} is not inside ${workspace.path}.`)
     }
     const project = discoverProject(workspace.path)
-    if (project.status !== 'ok' || project.packageManager === null) {
-      throw codedError('invalid_params', NO_FRONT)
-    }
+    if (project.status !== 'ok') throw codedError('invalid_params', NO_FRONT)
     const listed = project.packages.find((p) => resolve(p.dir) === resolve(dir))
     if (listed === undefined) {
       throw codedError('invalid_params', `${dir} is not a front project of this worktree.`)
@@ -136,11 +134,11 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     await stopIn(workspace.id)
 
     const command = buildRunCommand({
-      packageManager: project.packageManager,
-      root: workspace.path,
+      packageManager: listed.packageManager,
+      root: listed.installDir,
       dir,
       script,
-      install: needsInstall(workspace.path),
+      install: needsInstall(listed.installDir),
       platform
     })
     const relDir = listed.relDir
