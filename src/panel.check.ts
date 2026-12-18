@@ -8,7 +8,7 @@ export default defineCheck({
   noWorktree: { results: { 'workspace.readContext': null } },
   noFront: {
     requests: {
-      'state.get': { workspace, empty: 'no-front', packageManager: 'npm', packages: [], running: null, error: null }
+      'state.get': { workspace, empty: 'no-front', packageManager: 'npm', packages: [], running: [], error: null }
     }
   },
   monorepo: {
@@ -17,7 +17,7 @@ export default defineCheck({
         workspace,
         empty: null,
         packageManager: 'pnpm',
-        running: { script: 'dev', relDir: 'apps/web', terminalId: 't1' },
+        running: [{ script: 'dev', dir: '/repo/apps/web', relDir: 'apps/web', terminalId: 't1' }],
         error: null,
         packages: [
           { dir: '/repo', relDir: '.', name: 'mono', tech: null, packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'turbo dev' }] },

@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "front-runner",
   "name": "Front Runner",
-  "version": "0.3.0",
+  "version": "0.6.0",
   "description": "Runs any package.json script of the focused worktree in a terminal, with one click from the sidebar.",
   "author": {
     "name": "aurelienrouze"
@@ -34,7 +34,7 @@
       },
       {
         "id": "stop",
-        "title": "Front Runner: Stop server",
+        "title": "Front Runner: Stop all servers",
         "when": "workspace"
       }
     ]

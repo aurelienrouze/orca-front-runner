@@ -24,8 +24,8 @@ declare module 'orca' {
       packageManager: 'pnpm' | 'yarn' | 'bun' | 'npm'
       scripts: { name: string; command: string }[]
     }[]
-    /** The server this plugin started in the worktree, while its terminal is open. */
-    running: { script: string; relDir: string; terminalId: string } | null
+    /** The script each project runs, one terminal per project, while its terminal is open. */
+    running: { script: string; dir: string; relDir: string; terminalId: string }[]
     /** Why nothing can be listed, such as a worktree on another host. */
     error: string | null
   }
@@ -33,10 +33,10 @@ declare module 'orca' {
   interface PluginRequests {
     /** The focused worktree's front packages and what runs there. */
     'state.get': { output: FrontRunnerState }
-    /** Stops the worktree's server, if any, then runs `script` of the package in `dir`. */
+    /** Stops the project's running script, if any, then runs `script` of the package in `dir`. */
     'script.run': { input: { dir: string; script: string }; output: FrontRunnerState }
-    /** Closes the terminal of the worktree's server. */
-    'script.stop': { output: FrontRunnerState }
+    /** Closes the terminal of the project in `dir`, or of every project when `dir` is left out. */
+    'script.stop': { input: { dir?: string }; output: FrontRunnerState }
   }
   interface PluginPanelEvents {
     /** A server started or stopped (from the panel or the command palette): ask for the state again. */
