@@ -1,0 +1,17 @@
+{
+  "extends": "./.orca/types/tsconfig.json",
+  "compilerOptions": {
+    // The worker reads package.json files with node:fs, so the Node typings join Orca's.
+    "typeRoots": ["./.orca/types", "./node_modules/@types"],
+    "types": [
+      "orca",
+      "orca-host",
+      "orca-frame",
+      "orca-worker",
+      "orca-services",
+      "orca-testing",
+      "node"
+    ]
+  },
+  "include": ["src"]
+}
