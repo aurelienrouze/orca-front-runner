@@ -1,10 +1,10 @@
 // `orca plugin test .` runs this in Node with the same runtime and checks Orca uses.
 import { assert, mockHost, mount, test, type TreeSnapshot } from 'orca/testing'
-import type { FrontRunnerState } from 'orca'
+import type { FrontBranch, FrontPackage, FrontProject, FrontRunnerState } from 'orca'
 import * as panel from './panel'
 
-const web: FrontRunnerState['packages'][number] = {
-  dir: '/repo',
+const web: FrontPackage = {
+  dir: '/shop',
   relDir: '.',
   name: 'web',
   tech: 'Vite',
@@ -15,60 +15,37 @@ const web: FrontRunnerState['packages'][number] = {
   ]
 }
 
-const base: FrontRunnerState = {
-  workspace: { id: 'wt-1', name: 'web', path: '/repo' },
-  empty: null,
+const branch = (workspaceId: string, label: string, packages: FrontPackage[], extra: Partial<FrontBranch> = {}): FrontBranch => ({
+  workspaceId,
+  label,
+  path: packages[0]?.dir ?? `/${workspaceId}`,
+  remote: false,
   packageManager: 'pnpm',
-  packages: [web],
+  packages,
   running: [],
-  error: null
+  ...extra
+})
+
+const shop: FrontProject = {
+  key: 'p-shop',
+  name: 'shop',
+  branches: [branch('shop-main', 'main', [web]), branch('shop-fix', 'fix/cart', [{ ...web, dir: '/shop-fix' }])]
 }
 
-const monorepo: FrontRunnerState = {
-  ...base,
-  packages: [
-    { dir: '/repo', relDir: '.', name: 'mono', tech: null, packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'turbo dev' }] },
-    { ...web, dir: '/repo/apps/web', relDir: 'apps/web' },
-    { dir: '/repo/apps/blank', relDir: 'apps/blank', name: 'blank', tech: 'Next.js', packageManager: 'pnpm', scripts: [] }
+/** A folder of independent apps, as TEST is. */
+const test3: FrontProject = {
+  key: 'p-test',
+  name: 'TEST',
+  branches: [
+    branch('test', 'TEST', [
+      { ...web, dir: '/test/angular-hello-world', relDir: 'angular-hello-world', name: 'angular-hello-world', tech: 'Angular' },
+      { ...web, dir: '/test/react-hello-world', relDir: 'react-hello-world', name: 'react-hello-world', tech: 'Vite' },
+      { ...web, dir: '/test/vue-hello-world', relDir: 'vue-hello-world', name: 'vue-hello-world', tech: 'Vue' }
+    ])
   ]
 }
 
-test('a single project is open: lists scripts and runs the one pressed', async () => {
-  const runs: unknown[] = []
-  const host = mockHost({
-    requests: {
-      'state.get': () => base,
-      'script.run': (input) => {
-        runs.push(input)
-        return { ...base, running: [{ script: input.script, dir: '/repo', relDir: '.', terminalId: 't1' }] }
-      },
-      'script.stop': () => base
-    }
-  })
-  const view = await mount(panel, { host })
-  assert.ok(view.find({ label: 'web (root) · Vite' }))
-  // Every script shows ▶ and ■; ■ is disabled while the script does not run.
-  for (const name of ['dev', 'build']) {
-    assert.ok(view.find({ label: `Run ${name}` }))
-    assert.equal(view.find({ label: `Stop ${name}` })?.disabled, true)
-  }
-
-  await view.press({ label: 'Run dev' })
-  assert.deepEqual(runs, [{ dir: '/repo', script: 'dev' }])
-  assert.ok(view.find({ text: /Running: dev/ }))
-  assert.equal(view.find({ label: 'Stop dev' })?.disabled, false)
-  assert.ok(view.find({ label: 'Restart dev' }))
-  assert.equal(view.find({ label: 'Stop build' })?.disabled, true)
-
-  await view.press({ label: 'Stop dev' })
-  assert.equal(view.find({ text: /Running:/ }), null)
-  assert.ok(view.find({ label: 'Run dev' }), 'back to a plain row once stopped')
-  assert.equal(view.find({ label: 'Stop dev' })?.disabled, true)
-  assert.deepEqual(view.errors, [])
-  assert.deepEqual(view.warnings, [])
-  assert.deepEqual(view.refusals, [])
-  await view.unmount()
-})
+const base: FrontRunnerState = { focused: 'shop-main', projects: [shop, test3], error: null }
 
 /** The props of the first element of `type` whose props match `where`, read from the tree. */
 function propsOf(
@@ -86,9 +63,79 @@ function propsOf(
   return null
 }
 
-test('the running script is green with a square to stop it, and red while it stops', async () => {
+/** Each drawn Collapsible's title and whether it is open, read from the tree, in order. */
+function sections(tree: TreeSnapshot | string | null): [string, boolean][] {
+  if (tree === null || typeof tree === 'string') return []
+  const own: [string, boolean][] =
+    tree.type === 'Collapsible' ? [[String(tree.props?.title), tree.props?.open === true]] : []
+  return [...own, ...(tree.children ?? []).flatMap(sections)]
+}
+
+/** Opens the given sections, as the person did earlier: the test kit's finders stop at a closed one. */
+const remembered = (keys: string[]) => ({ plugin: { opened: Object.fromEntries(keys.map((k) => [k, true])) } })
+
+test('projects, then branches, then packages: the focused branch is open, the rest closed', async () => {
+  const view = await mount(panel, { host: mockHost({ requests: { 'state.get': base } }) })
+  assert.deepEqual(sections(view.tree()), [
+    ['📁 shop', true],
+    ['⎇ main · pnpm', true],
+    ['web (root) · Vite', true],
+    ['⎇ fix/cart · pnpm', false],
+    ['web (root) · Vite', true],
+    ['📁 TEST', false],
+    ['⎇ TEST · pnpm', false],
+    ['angular-hello-world (angular-hello-world) · Angular', false],
+    ['react-hello-world (react-hello-world) · Vite', false],
+    ['vue-hello-world (vue-hello-world) · Vue', false]
+  ])
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  await view.unmount()
+})
+
+test('runs the pressed script in its branch, with ▶ and ■ side by side', async () => {
+  const runs: unknown[] = []
+  const stops: unknown[] = []
+  const host = mockHost({
+    requests: {
+      'state.get': () => base,
+      'script.run': (input) => {
+        runs.push(input)
+        const main = shop.branches[0] as FrontBranch
+        const running = { ...main, running: [{ script: input.script, dir: '/shop', relDir: '.', terminalId: 't1' }] }
+        return { ...base, projects: [{ ...shop, branches: [running, shop.branches[1] as FrontBranch] }, test3] }
+      },
+      'script.stop': (input) => {
+        stops.push(input)
+        return base
+      }
+    }
+  })
+  const view = await mount(panel, { host })
+  for (const name of ['dev', 'build']) {
+    assert.ok(view.find({ label: `Run ${name} (shop · main)` }))
+    assert.equal(view.find({ label: `Stop ${name} (shop · main)` })?.disabled, true)
+  }
+
+  await view.press({ label: 'Run dev (shop · main)' })
+  assert.deepEqual(runs, [{ workspaceId: 'shop-main', dir: '/shop', script: 'dev' }])
+  assert.ok(view.find({ text: /Running: shop · main · dev/ }))
+  assert.equal(view.find({ label: 'Stop dev (shop · main)' })?.disabled, false)
+  assert.ok(view.find({ label: 'Restart dev (shop · main)' }))
+
+  await view.press({ label: 'Stop dev (shop · main)' })
+  assert.deepEqual(stops, [{ workspaceId: 'shop-main', dir: '/shop' }])
+  assert.equal(view.find({ text: /Running:/ }), null)
+  assert.ok(view.find({ label: 'Run dev (shop · main)' }))
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})
+
+test('the running script is green, and red while it stops', async () => {
   let finishStop: (state: FrontRunnerState) => void = () => {}
-  const running = { ...base, running: [{ script: 'dev', dir: '/repo', relDir: '.', terminalId: 't1' }] }
+  const main = { ...(shop.branches[0] as FrontBranch), running: [{ script: 'dev', dir: '/shop', relDir: '.', terminalId: 't1' }] }
+  const running: FrontRunnerState = { ...base, projects: [{ ...shop, branches: [main] }] }
   const view = await mount(panel, {
     host: mockHost({
       requests: {
@@ -98,149 +145,151 @@ test('the running script is green with a square to stop it, and red while it sto
     })
   })
   const tone = (label: string) => propsOf(view.tree(), 'IconButton', { label })?.tone
-  // ▶ is always green. ■ is green on the running script and keeps the default colour elsewhere.
-  assert.equal(tone('Restart dev'), 'success')
-  assert.equal(tone('Stop dev'), 'success')
-  assert.equal(tone('Run build'), 'success')
-  assert.equal(tone('Stop build'), undefined)
+  assert.equal(tone('Restart dev (shop · main)'), 'success')
+  assert.equal(tone('Stop dev (shop · main)'), 'success')
+  assert.equal(tone('Run build (shop · main)'), 'success')
+  assert.equal(tone('Stop build (shop · main)'), undefined)
 
-  // Stopping: both turn red until the worker answers, and stay enabled so the red shows.
-  const pressed = view.press({ label: 'Stop dev' })
+  const pressed = view.press({ label: 'Stop dev (shop · main)' })
   await new Promise((resolve) => setTimeout(resolve, 50))
-  assert.equal(tone('Restart dev'), 'danger')
-  assert.equal(tone('Stopping dev'), 'danger')
-  assert.equal(propsOf(view.tree(), 'IconButton', { label: 'Stopping dev' })?.disabled, false)
-  assert.ok(view.find({ text: /Stopping: dev/ }))
+  assert.equal(tone('Restart dev (shop · main)'), 'danger')
+  assert.equal(tone('Stopping dev (shop · main)'), 'danger')
+  assert.ok(view.find({ text: /Stopping: shop · main · dev/ }))
 
   finishStop(base)
   await pressed
-  assert.equal(tone('Run dev'), 'success')
-  assert.equal(propsOf(view.tree(), 'IconButton', { label: 'Stop dev' })?.disabled, true)
-  assert.deepEqual(view.errors, [])
-  assert.deepEqual(view.warnings, [])
-  await view.unmount()
-})
-
-/** Each drawn Collapsible's title and whether it is open, read from the tree. */
-function sections(tree: TreeSnapshot | string | null): [string, boolean][] {
-  if (tree === null || typeof tree === 'string') return []
-  const own: [string, boolean][] =
-    tree.type === 'Collapsible' ? [[String(tree.props?.title), tree.props?.open === true]] : []
-  return [...own, ...(tree.children ?? []).flatMap(sections)]
-}
-
-test('a monorepo starts closed, except the project whose server runs; opening is remembered', async () => {
-  const running = { ...monorepo, running: [{ script: 'dev', dir: '/repo/apps/web', relDir: 'apps/web', terminalId: 't1' }] }
-  const view = await mount(panel, { host: mockHost({ requests: { 'state.get': running } }) })
-  assert.deepEqual(sections(view.tree()), [
-    ['mono (root)', false],
-    ['web (apps/web) · Vite', true],
-    ['blank (apps/blank) · Next.js', false]
-  ])
-
+  assert.equal(tone('Run dev (shop · main)'), 'success')
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
 
-test('a section opened or closed earlier in this worktree keeps that state', async () => {
-  // The test kit's finders stop at a closed Collapsible, so the remembered choice is seeded.
-  const view = await mount(panel, {
-    host: mockHost({ requests: { 'state.get': monorepo } }),
-    persisted: { workspace: { opened: { '/repo/apps/blank': true, '/repo': false } } }
-  })
-  assert.deepEqual(sections(view.tree()), [
-    ['mono (root)', false],
-    ['web (apps/web) · Vite', false],
-    ['blank (apps/blank) · Next.js', true]
-  ])
-  assert.match(JSON.stringify(view.tree()), /No scripts in package\.json\./)
-  assert.deepEqual(view.errors, [])
-  await view.unmount()
-})
-
-test('no package.json detected', async () => {
-  const view = await mount(panel, {
-    host: mockHost({ requests: { 'state.get': { ...base, empty: 'no-package-json', packageManager: null, packages: [] } } })
-  })
-  assert.ok(view.find({ text: 'No package.json detected.' }))
-  assert.equal(view.find({ label: 'Run dev' }), null)
-  await view.unmount()
-})
-
-test('no front tech: no scripts are shown', async () => {
-  const view = await mount(panel, {
-    host: mockHost({ requests: { 'state.get': { ...base, empty: 'no-front', packages: [] } } })
-  })
-  assert.ok(view.find({ text: 'No front tech detected, so no scripts are shown.' }))
-  assert.equal(view.find({ label: 'Run dev' }), null)
-  assert.equal(view.find({ text: 'pnpm' }), null)
-  await view.unmount()
-})
-
-test('no focused worktree shows an empty state', async () => {
-  const view = await mount(panel, {
-    host: mockHost({ requests: { 'state.get': { ...base, workspace: null, packages: [] } } })
-  })
-  assert.ok(view.find({ text: /No worktree focused/ }))
-  await view.unmount()
-})
-
-test('monorepo: two projects run at once; stopping one turns only that one red', async () => {
-  let finishStop: (state: FrontRunnerState) => void = () => {}
+test('a branch that runs a script opens by default, says so, and the header stops everything', async () => {
   const stops: unknown[] = []
-  const both: FrontRunnerState = {
-    ...monorepo,
-    packages: [
-      monorepo.packages[0] as FrontRunnerState['packages'][number],
-      monorepo.packages[1] as FrontRunnerState['packages'][number],
-      {
-        dir: '/repo/apps/admin',
-        relDir: 'apps/admin',
-        name: 'admin',
-        tech: 'Next.js',
-        packageManager: 'pnpm',
-        scripts: [{ name: 'start', command: 'next start' }]
-      }
-    ],
-    running: [
-      { script: 'dev', dir: '/repo/apps/web', relDir: 'apps/web', terminalId: 't1' },
-      { script: 'start', dir: '/repo/apps/admin', relDir: 'apps/admin', terminalId: 't2' }
-    ]
-  }
-  // The root is opened: the test kit's finders stop at a closed section that comes first.
+  const running = { script: 'start', dir: '/test/vue-hello-world', relDir: 'vue-hello-world', terminalId: 't2' }
+  const testBranch = { ...(test3.branches[0] as FrontBranch), running: [running] }
+  const state: FrontRunnerState = { ...base, projects: [shop, { ...test3, branches: [testBranch] }] }
   const view = await mount(panel, {
-    persisted: { workspace: { opened: { '/repo': true } } },
     host: mockHost({
       requests: {
-        'state.get': both,
+        'state.get': state,
         'script.stop': (input) => {
           stops.push(input)
-          return new Promise<FrontRunnerState>((resolve) => (finishStop = resolve))
+          return base
         }
       }
     })
   })
-  const tone = (label: string) => propsOf(view.tree(), 'IconButton', { label })?.tone
-  // Both running projects open by default, both green; the header offers to stop all.
-  assert.deepEqual(sections(view.tree()), [
-    ['mono (root)', true],
-    ['web (apps/web) · Vite', true],
-    ['admin (apps/admin) · Next.js', true]
+  assert.deepEqual(sections(view.tree()).slice(5), [
+    ['📁 TEST', true],
+    ['⎇ TEST · pnpm', true],
+    ['angular-hello-world (angular-hello-world) · Angular', false],
+    ['react-hello-world (react-hello-world) · Vite', false],
+    ['vue-hello-world (vue-hello-world) · Vue', true]
   ])
-  assert.equal(tone('Stop dev (apps/web)'), 'success')
-  assert.equal(tone('Stop start (apps/admin)'), 'success')
-  assert.match(JSON.stringify(view.tree()), /Stop all/)
+  assert.equal(propsOf(view.tree(), 'Collapsible', { title: '⎇ TEST · pnpm' })?.description, 'Running: start (vue-hello-world)')
+  assert.ok(view.find({ text: /Running: TEST · TEST · start \(vue-hello-world\)/ }))
 
-  const pressed = view.press({ label: 'Stop start (apps/admin)' })
-  await new Promise((resolve) => setTimeout(resolve, 50))
-  assert.deepEqual(stops, [{ dir: '/repo/apps/admin' }])
-  assert.equal(tone('Stopping start (apps/admin)'), 'danger')
-  assert.equal(tone('Stop dev (apps/web)'), 'success', 'web keeps running, still green')
-
-  finishStop({ ...both, running: [both.running[0] as FrontRunnerState['running'][number]] })
-  await pressed
-  assert.equal(propsOf(view.tree(), 'IconButton', { label: 'Stop start (apps/admin)' })?.disabled, true)
-  assert.equal(tone('Stop dev (apps/web)'), 'success')
+  await view.press({ text: 'Stop' })
+  assert.deepEqual(stops, [{}])
   assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('sections opened or closed earlier keep that state', async () => {
+  const view = await mount(panel, {
+    host: mockHost({ requests: { 'state.get': base } }),
+    persisted: { plugin: { opened: { 'project:p-shop': false, 'project:p-test': true, 'branch:test': true } } }
+  })
+  assert.deepEqual(
+    sections(view.tree()).filter(([title]) => ['📁 shop', '📁 TEST', '⎇ TEST · pnpm'].includes(title)),
+    [
+      ['📁 shop', false],
+      ['📁 TEST', true],
+      ['⎇ TEST · pnpm', true]
+    ]
+  )
+  await view.unmount()
+})
+
+test('search by project name keeps the whole project, open', async () => {
+  const view = await mount(panel, {
+    host: mockHost({ requests: { 'state.get': base } }),
+    persisted: remembered([])
+  })
+  await view.type({ label: 'Search projects' }, 'test')
+  assert.deepEqual(sections(view.tree()), [
+    ['📁 TEST', true],
+    ['⎇ TEST · pnpm', true],
+    ['angular-hello-world (angular-hello-world) · Angular', true],
+    ['react-hello-world (react-hello-world) · Vite', true],
+    ['vue-hello-world (vue-hello-world) · Vue', true]
+  ])
+  await view.unmount()
+})
+
+test('search by package name keeps only the packages that match', async () => {
+  const view = await mount(panel, { host: mockHost({ requests: { 'state.get': base } }) })
+  await view.type({ label: 'Search projects' }, 'React')
+  assert.deepEqual(sections(view.tree()), [
+    ['📁 TEST', true],
+    ['⎇ TEST · pnpm', true],
+    ['react-hello-world (react-hello-world) · Vite', true]
+  ])
+  assert.ok(view.find({ label: 'Run dev (TEST · TEST · react-hello-world)' }))
+
+  await view.type({ label: 'Search projects' }, 'nothing', { replace: true })
+  assert.deepEqual(sections(view.tree()), [])
+  assert.ok(view.find({ text: 'No project matches "nothing".' }))
+
+  // Cleared: back to the remembered or default state.
+  await view.type({ label: 'Search projects' }, '', { replace: true })
+  assert.equal(sections(view.tree())[0]?.[0], '📁 shop')
+  assert.equal(sections(view.tree())[5]?.[1], false, 'TEST is closed again')
+  await view.unmount()
+})
+
+test('search matches project and package names, never branches', () => {
+  assert.deepEqual(panel.search(base.projects, 'fix').map((p) => p.name), [])
+  assert.deepEqual(panel.search(base.projects, 'SHOP').map((p) => p.name), ['shop'])
+  assert.deepEqual(panel.search(base.projects, 'web').map((p) => p.name), ['shop'])
+  assert.deepEqual(panel.search(base.projects, '  ').length, 2)
+})
+
+test('a remote worktree is listed with a message', async () => {
+  const remote: FrontProject = {
+    key: 'p-far',
+    name: 'far',
+    branches: [branch('far-main', 'main', [], { remote: true, packageManager: null, path: '/far' })]
+  }
+  const view = await mount(panel, {
+    host: mockHost({ requests: { 'state.get': { ...base, focused: 'far-main', projects: [remote] } } })
+  })
+  assert.deepEqual(sections(view.tree()), [
+    ['📁 far', true],
+    ['⎇ main', true]
+  ])
+  assert.ok(view.find({ text: 'Remote worktree, not supported.' }))
+  await view.unmount()
+})
+
+test('no front project open in Orca', async () => {
+  const view = await mount(panel, {
+    host: mockHost({ requests: { 'state.get': { focused: null, projects: [], error: null } } })
+  })
+  assert.ok(view.find({ text: 'No front project open in Orca.' }))
+  assert.equal(view.find({ label: 'Search projects' }), null)
+  await view.unmount()
+})
+
+test('a package without scripts says so', async () => {
+  const blank: FrontProject = {
+    key: 'p-blank',
+    name: 'blank',
+    branches: [branch('blank', 'main', [{ ...web, dir: '/blank', name: 'blank', scripts: [] }])]
+  }
+  const view = await mount(panel, {
+    host: mockHost({ requests: { 'state.get': { ...base, focused: 'blank', projects: [blank] } } })
+  })
+  assert.ok(view.find({ text: 'No scripts in package.json.' }))
   await view.unmount()
 })

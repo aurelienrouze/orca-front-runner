@@ -2,7 +2,7 @@
 // terminal of that worktree. One terminal per project: starting another script of a project
 // closes that project's terminal, and projects of a monorepo run side by side.
 // Orca transpiles this file when it loads; it restarts on save, so state lives in storage.
-import type { FrontRunnerState, JsonValue } from 'orca'
+import type { FrontBranch, FrontProject, FrontRunnerState, JsonValue } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { resolve } from 'node:path'
 import { buildRunCommand, discoverProject, isInside, needsInstall } from './detect'
@@ -33,6 +33,16 @@ type Running = { terminalId: string; script: string; dir: string; relDir: string
 type WorktreeRunning = Record<string, Running>
 type Last = { script: string; dir: string }
 type Workspace = { id: string; name: string; path: string; local: boolean }
+/** A row of workspace.list. */
+type Row = {
+  id: string
+  name: string
+  project?: string | null
+  projectId?: string | null
+  path: string
+  branch: string | null
+  hostId: string | null
+}
 
 function asRecord<T>(value: JsonValue | null | undefined): Record<string, T> {
   return value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value)
@@ -149,23 +159,29 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     watching.clear()
   }
 
-  async function focusedWorkspace(): Promise<Workspace | null> {
+  const isLocal = (row: Row) => row.hostId === null || row.hostId === 'local'
+  const toWorkspace = (row: Row): Workspace => ({ id: row.id, name: row.name, path: row.path, local: isLocal(row) })
+
+  /** The focused workspace's id among `rows`, or null when none is focused. */
+  async function focusedId(rows: readonly Row[]): Promise<string | null> {
     const context = await host.call('workspace.readContext')
     if (context === null) return null
-    const { workspaces } = await host.call('workspace.list')
-    // The focused workspace's id is looked up in workspace.list for its path. If the two ids
-    // ever differ, a single row with the same branch and name is the same worktree.
+    // The focused workspace's id is looked up in workspace.list. If the two ids ever differ, a
+    // single row with the same branch and name is the same worktree.
     const row =
-      workspaces.find((w) => w.id === context.workspaceId) ??
+      rows.find((w) => w.id === context.workspaceId) ??
       (() => {
-        const same = workspaces.filter(
-          (w) => w.branch === context.branch && w.name === context.displayName
-        )
+        const same = rows.filter((w) => w.branch === context.branch && w.name === context.displayName)
         return same.length === 1 ? same[0] : undefined
       })()
-    if (row === undefined) return null
-    const local = row.hostId === null || row.hostId === 'local'
-    return { id: row.id, name: row.name, path: row.path, local }
+    return row?.id ?? null
+  }
+
+  async function focusedWorkspace(): Promise<Workspace | null> {
+    const { workspaces } = await host.call('workspace.list')
+    const id = await focusedId(workspaces)
+    const row = workspaces.find((w) => w.id === id)
+    return row === undefined ? null : toWorkspace(row)
   }
 
   async function readRunning(workspaceId: string): Promise<WorktreeRunning> {
@@ -201,33 +217,75 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     return alive
   }
 
-  async function state(): Promise<FrontRunnerState> {
-    const empty: FrontRunnerState = {
-      workspace: null,
-      empty: null,
-      packageManager: null,
-      packages: [],
-      running: [],
-      error: null
+  /** Project names, and whether each is hidden, by id; empty when project.list fails. */
+  async function projectInfo(): Promise<Map<string, { name: string; hidden: boolean }>> {
+    const info = new Map<string, { name: string; hidden: boolean }>()
+    try {
+      for (const p of (await host.call('project.list')).projects) {
+        info.set(p.id, { name: p.name, hidden: p.hidden === true })
+      }
+    } catch (error) {
+      orca.log(`project.list: ${String(error)}`)
     }
-    const workspace = await focusedWorkspace()
-    if (workspace === null) return empty
-    const base = { ...empty, workspace: { id: workspace.id, name: workspace.name, path: workspace.path } }
-    if (!workspace.local) {
-      return { ...base, error: 'This worktree is on another host; Front Runner reads local folders only.' }
-    }
-    const project = discoverProject(workspace.path)
-    const running = Object.values(await liveRunning(workspace.id))
-    // In package order, so the panel header lists them as the sections do.
+    return info
+  }
+
+  /** The worktree's front packages and what runs there; null when it has none. */
+  async function branchOf(row: Row): Promise<FrontBranch | null> {
+    const label = row.branch === null || row.branch === '' ? row.name : row.branch.replace(/^refs\/heads\//, '')
+    const base = { workspaceId: row.id, label, path: row.path }
+    // Another host's folders cannot be read here: listed, with nothing to run.
+    if (!isLocal(row)) return { ...base, remote: true, packageManager: null, packages: [], running: [] }
+    const project = discoverProject(row.path)
+    if (project.status !== 'ok') return null
+    const running = Object.values(await liveRunning(row.id))
+    // In package order, as the panel lists them.
     const order = project.packages.map((p) => projectKey(p.dir))
     running.sort((a, b) => order.indexOf(projectKey(a.dir)) - order.indexOf(projectKey(b.dir)))
     return {
       ...base,
-      empty: project.status === 'ok' ? null : project.status,
+      remote: false,
       packageManager: project.packageManager,
-      packages: project.packages,
+      packages: project.packages.map(({ dir, relDir, name, tech, packageManager, scripts }) => ({
+        dir,
+        relDir,
+        name,
+        tech,
+        packageManager,
+        scripts
+      })),
       running: running.map(({ script, dir, relDir, terminalId }) => ({ script, dir, relDir, terminalId }))
     }
+  }
+
+  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' })
+
+  /**
+   * Every project open in Orca that has a front branch (or a remote one), read again from disk:
+   * the focused worktree's project first, then by name; branches by name. Projects hidden from
+   * Orca's sidebar are left out.
+   */
+  async function state(): Promise<FrontRunnerState> {
+    const { workspaces } = await host.call('workspace.list')
+    const focused = await focusedId(workspaces)
+    const info = await projectInfo()
+    const projects = new Map<string, FrontProject>()
+    let focusedKey: string | null = null
+    for (const row of workspaces) {
+      const key = row.projectId ?? row.project ?? row.id
+      const known = typeof row.projectId === 'string' ? info.get(row.projectId) : undefined
+      if (known?.hidden === true) continue
+      if (row.id === focused) focusedKey = key
+      const branch = await branchOf(row)
+      if (branch === null) continue
+      const project = projects.get(key) ?? { key, name: known?.name ?? row.project ?? row.name, branches: [] }
+      project.branches.push(branch)
+      projects.set(key, project)
+    }
+    const list = [...projects.values()]
+    for (const project of list) project.branches.sort((a, b) => byName(a.label, b.label))
+    list.sort((a, b) => (a.key === focusedKey ? -1 : b.key === focusedKey ? 1 : byName(a.name, b.name)))
+    return { focused, projects: list, error: null }
   }
 
   async function closeTerminal(record: Running): Promise<void> {
@@ -256,9 +314,18 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     return stopped
   }
 
-  async function run(dir: string, script: string): Promise<FrontRunnerState> {
-    const workspace = await focusedWorkspace()
-    if (workspace === null) throw codedError('invalid_params', 'No worktree is focused.')
+  /** Stops everything Front Runner runs, in every worktree. */
+  async function stopEverywhere(): Promise<void> {
+    for (const workspaceId of Object.keys(asRecord<unknown>(await orca.storage.get(RUNNING)))) {
+      await stopIn(workspaceId)
+    }
+  }
+
+  async function run(workspaceId: string, dir: string, script: string): Promise<FrontRunnerState> {
+    const { workspaces } = await host.call('workspace.list')
+    const row = workspaces.find((w) => w.id === workspaceId)
+    if (row === undefined) throw codedError('invalid_params', `No worktree ${workspaceId} is open in Orca.`)
+    const workspace = toWorkspace(row)
     if (!workspace.local) {
       throw codedError('invalid_params', 'This worktree is on another host.')
     }
@@ -288,6 +355,14 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     })
     const relDir = listed.relDir
     const title = relDir === '.' ? script : `${script} (${relDir})`
+    // A branch other than the one shown: Orca switches to its worktree, where the terminal opens.
+    if ((await focusedId(workspaces)) !== workspace.id) {
+      try {
+        await host.call('workspace.open', { workspaceId: workspace.id })
+      } catch (error) {
+        orca.log(`workspace.open ${workspace.id}: ${String(error)}`)
+      }
+    }
     const { terminalId } = await host.call('terminal.create', {
       workspaceId: workspace.id,
       title,
@@ -318,12 +393,11 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     return state()
   }
 
-  async function stop(dir?: string): Promise<FrontRunnerState> {
-    const workspace = await focusedWorkspace()
-    if (workspace !== null) {
-      await stopIn(workspace.id, dir)
-      orca.panels.post('state.changed', { workspaceId: workspace.id })
-    }
+  /** Stops the package in `dir` of `workspaceId`, that whole worktree, or everything. */
+  async function stop(workspaceId?: string, dir?: string): Promise<FrontRunnerState> {
+    if (workspaceId === undefined) await stopEverywhere()
+    else await stopIn(workspaceId, dir)
+    orca.panels.post('state.changed', { workspaceId: workspaceId ?? null })
     return state()
   }
 
@@ -340,7 +414,7 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     if (last === undefined) {
       return 'Front Runner: pick a script in the Front Runner panel first.'
     }
-    await run(last.dir, last.script)
+    await run(workspace.id, last.dir, last.script)
     return `Front Runner: started ${last.script}.`
   }
 
@@ -350,7 +424,7 @@ export function createRunner(orca: OrcaWorkerApi, platform: string) {
     const running = Object.values(await liveRunning(workspace.id))
     if (running.length === 0 && !isFront(workspace)) return NO_FRONT
     if (running.length === 0) return 'Front Runner: nothing is running in this worktree.'
-    await stop()
+    await stop(workspace.id)
     const names = running.map((r) => (r.relDir === '.' ? r.script : `${r.script} (${r.relDir})`))
     return `Front Runner: stopped ${names.join(', ')}.`
   }
@@ -364,8 +438,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   const runner = createRunner(orca, process.platform)
   current = runner
   orca.panels.handle('state.get', () => runner.state())
-  orca.panels.handle('script.run', ({ dir, script }) => runner.run(dir, script))
-  orca.panels.handle('script.stop', (input) => runner.stop(input?.dir))
+  orca.panels.handle('script.run', ({ workspaceId, dir, script }) => runner.run(workspaceId, dir, script))
+  orca.panels.handle('script.stop', (input) => runner.stop(input?.workspaceId, input?.dir))
   orca.commands.register('runLast', () => runner.runLast())
   orca.commands.register('stop', () => runner.stopCommand())
 }

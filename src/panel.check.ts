@@ -1,38 +1,54 @@
 // `orca plugin check` renders the panel once per scenario. `requests` stands in for the worker
-// where a scenario needs a worktree on disk.
+// where a scenario needs worktrees on disk.
 import { defineCheck } from 'orca/testing'
 
-const workspace = { id: 'wt-1', name: 'mono', path: '/repo' }
+const web = {
+  dir: '/shop/apps/web',
+  relDir: 'apps/web',
+  name: 'web',
+  tech: 'Vite',
+  packageManager: 'pnpm' as const,
+  scripts: [
+    { name: 'dev', command: 'vite' },
+    { name: 'build', command: 'vite build' }
+  ]
+}
 
 export default defineCheck({
-  noWorktree: { results: { 'workspace.readContext': null } },
-  noFront: {
-    requests: {
-      'state.get': { workspace, empty: 'no-front', packageManager: 'npm', packages: [], running: [], error: null }
-    }
-  },
-  monorepo: {
+  noFront: { requests: { 'state.get': { focused: null, projects: [], error: null } } },
+  projects: {
     requests: {
       'state.get': {
-        workspace,
-        empty: null,
-        packageManager: 'pnpm',
-        running: [{ script: 'dev', dir: '/repo/apps/web', relDir: 'apps/web', terminalId: 't1' }],
+        focused: 'shop-main',
         error: null,
-        packages: [
-          { dir: '/repo', relDir: '.', name: 'mono', tech: null, packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'turbo dev' }] },
+        projects: [
           {
-            dir: '/repo/apps/web',
-            relDir: 'apps/web',
-            name: 'web',
-            tech: 'Vite',
-            packageManager: 'pnpm',
-            scripts: [
-              { name: 'dev', command: 'vite' },
-              { name: 'build', command: 'vite build' }
+            key: 'p-shop',
+            name: 'shop',
+            branches: [
+              {
+                workspaceId: 'shop-main',
+                label: 'main',
+                path: '/shop',
+                remote: false,
+                packageManager: 'pnpm',
+                running: [{ script: 'dev', dir: '/shop/apps/web', relDir: 'apps/web', terminalId: 't1' }],
+                packages: [
+                  { dir: '/shop', relDir: '.', name: 'shop', tech: null, packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'turbo dev' }] },
+                  web,
+                  { dir: '/shop/apps/blank', relDir: 'apps/blank', name: 'blank', tech: 'Next.js', packageManager: 'pnpm', scripts: [] }
+                ]
+              },
+              { workspaceId: 'shop-far', label: 'remote', path: '/far', remote: true, packageManager: null, running: [], packages: [] }
             ]
           },
-          { dir: '/repo/apps/blank', relDir: 'apps/blank', name: 'blank', tech: 'Next.js', packageManager: 'pnpm', scripts: [] }
+          {
+            key: 'p-test',
+            name: 'TEST',
+            branches: [
+              { workspaceId: 'test', label: 'TEST', path: '/test', remote: false, packageManager: 'npm', running: [], packages: [{ ...web, dir: '/test/react', relDir: 'react', name: 'react-hello-world', packageManager: 'npm' }] }
+            ]
+          }
         ]
       }
     }
