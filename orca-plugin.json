@@ -4,12 +4,19 @@
   "id": "front-runner",
   "name": "Front Runner",
   "version": "1.0.0",
-  "description": "Runs any package.json script of the focused worktree in a terminal, with one click from the sidebar.",
+  "description": "Run your front app from the sidebar: every project and branch open in Orca, a search, and one click to run, restart or stop its package.json scripts.",
   "author": {
-    "name": "aurelienrouze"
+    "name": "aurelienrouze",
+    "url": "https://github.com/aurelienrouze"
   },
   "repository": "https://github.com/aurelienrouze/orca-front-runner",
+  "homepage": "https://github.com/aurelienrouze/orca-front-runner#readme",
   "license": "MIT",
+  "icon": "docs/images/icon.png",
+  "cover": {
+    "path": "docs/images/cover.png",
+    "alt": "The Front Runner panel: projects and their branches, a search field, a running dev script with restart and stop buttons, and other scripts with a play button."
+  },
   "engines": {
     "orca": ">=1.4.259"
   },

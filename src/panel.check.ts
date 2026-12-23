@@ -16,6 +16,70 @@ const web = {
 
 export default defineCheck({
   noFront: { requests: { 'state.get': { focused: null, projects: [], error: null } } },
+  /** For the plugin page's screenshots: a project running its dev server, others closed. */
+  showcase: {
+    requests: {
+      'state.get': {
+        focused: 'sonora-develop',
+        error: null,
+        projects: [
+          {
+            key: 'p-sonora',
+            name: 'sonora',
+            branches: [
+              {
+                workspaceId: 'sonora-develop',
+                label: 'develop',
+                path: '/sonora',
+                remote: false,
+                packageManager: 'pnpm',
+                running: [{ script: 'dev', dir: '/sonora', relDir: '.', terminalId: 't1' }],
+                packages: [
+                  {
+                    dir: '/sonora',
+                    relDir: '.',
+                    name: 'sonora',
+                    tech: 'Vite',
+                    packageManager: 'pnpm',
+                    scripts: [
+                      { name: 'dev', command: 'vite' },
+                      { name: 'build', command: 'tsc -b && vite build' },
+                      { name: 'preview', command: 'vite preview' },
+                      { name: 'lint', command: 'eslint .' },
+                      { name: 'test', command: 'vitest' }
+                    ]
+                  }
+                ]
+              },
+              {
+                workspaceId: 'sonora-fix',
+                label: 'fix/upload-too-large-message',
+                path: '/sonora-fix',
+                remote: false,
+                packageManager: 'pnpm',
+                running: [],
+                packages: [{ dir: '/sonora-fix', relDir: '.', name: 'sonora', tech: 'Vite', packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'vite' }] }]
+              }
+            ]
+          },
+          {
+            key: 'p-calendrier',
+            name: 'calendrier-avent-percu',
+            branches: [
+              { workspaceId: 'cal-main', label: 'Advent-of-drums', path: '/cal', remote: false, packageManager: 'npm', running: [], packages: [{ dir: '/cal', relDir: '.', name: 'calendrier', tech: 'Next.js', packageManager: 'npm', scripts: [{ name: 'dev', command: 'next dev' }] }] }
+            ]
+          },
+          {
+            key: 'p-test',
+            name: 'TEST',
+            branches: [
+              { workspaceId: 'test', label: 'TEST', path: '/test', remote: false, packageManager: 'npm', running: [], packages: [{ dir: '/test/react-hello-world', relDir: 'react-hello-world', name: 'react-hello-world', tech: 'Vite', packageManager: 'npm', scripts: [{ name: 'dev', command: 'vite' }] }] }
+            ]
+          }
+        ]
+      }
+    }
+  },
   projects: {
     requests: {
       'state.get': {
