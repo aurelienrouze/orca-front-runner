@@ -120,9 +120,8 @@ export function search(projects: readonly FrontProject[], text: string): FrontPr
 }
 
 /**
- * The script's name and command, then ▶ and ■ side by side, always shown. ▶ runs it (restarts
- * it when it runs) and is always green; ■ stops it and is disabled while it does not run. The
- * running script is green; it turns red while it stops.
+ * The script's name and command, then ▶ (green), which runs it. Once it runs, ↻ (restart) and ■
+ * (stop) take ▶'s place. The running script and its buttons are green; red while it stops.
  */
 function scriptRow(
   project: FrontProject,
@@ -147,24 +146,33 @@ function scriptRow(
           {script.command}
         </Text>
       </Stack>
-      <Row gap="xs">
+      {isRunning ? (
+        // Not disabled while it stops, which would grey out the red: presses are ignored.
+        <Row gap="xs">
+          <IconButton
+            icon="refresh"
+            tone={tone}
+            variant="outline"
+            label={`Restart ${who}`}
+            onPress={() => (isStopping ? undefined : run(branch, pkg, script.name))}
+          />
+          <IconButton
+            icon="stop"
+            tone={tone}
+            variant="outline"
+            label={isStopping ? `Stopping ${who}` : `Stop ${who}`}
+            onPress={() => (isStopping ? undefined : stop(branch.workspaceId, pkg.dir))}
+          />
+        </Row>
+      ) : (
         <IconButton
           icon="play"
-          tone={tone ?? 'success'}
-          variant={isRunning ? 'outline' : 'ghost'}
-          label={isRunning ? `Restart ${who}` : `Run ${who}`}
-          // Not disabled while it stops, which would grey out the red: the press is ignored.
-          onPress={() => (isRunning && isStopping ? undefined : run(branch, pkg, script.name))}
+          tone="success"
+          variant="ghost"
+          label={`Run ${who}`}
+          onPress={() => run(branch, pkg, script.name)}
         />
-        <IconButton
-          icon="stop"
-          tone={tone}
-          variant={isRunning ? 'outline' : 'ghost'}
-          label={isRunning && isStopping ? `Stopping ${who}` : `Stop ${who}`}
-          disabled={!isRunning}
-          onPress={() => stop(branch.workspaceId, pkg.dir)}
-        />
-      </Row>
+      )}
     </Row>
   )
 }

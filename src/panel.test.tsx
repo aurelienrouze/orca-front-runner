@@ -93,7 +93,7 @@ test('projects, then branches, then packages: the focused branch is open, the re
   await view.unmount()
 })
 
-test('runs the pressed script in its branch, with ▶ and ■ side by side', async () => {
+test('runs the pressed script in its branch; ↻ and ■ replace ▶ while it runs', async () => {
   const runs: unknown[] = []
   const stops: unknown[] = []
   const host = mockHost({
@@ -114,19 +114,29 @@ test('runs the pressed script in its branch, with ▶ and ■ side by side', asy
   const view = await mount(panel, { host })
   for (const name of ['dev', 'build']) {
     assert.ok(view.find({ label: `Run ${name} (shop · main)` }))
-    assert.equal(view.find({ label: `Stop ${name} (shop · main)` })?.disabled, true)
+    assert.equal(view.find({ label: `Stop ${name} (shop · main)` }), null, 'no ■ while it does not run')
   }
 
   await view.press({ label: 'Run dev (shop · main)' })
   assert.deepEqual(runs, [{ workspaceId: 'shop-main', dir: '/shop', script: 'dev' }])
   assert.ok(view.find({ text: /Running: shop · main · dev/ }))
-  assert.equal(view.find({ label: 'Stop dev (shop · main)' })?.disabled, false)
-  assert.ok(view.find({ label: 'Restart dev (shop · main)' }))
+  // Running: ↻ then ■ take ▶'s place.
+  assert.ok(view.find({ label: 'Stop dev (shop · main)' }))
+  const buttons = view.findAll({ type: 'IconButton' }).map((b) => b.label)
+  const restartAt = buttons.indexOf('Restart dev (shop · main)')
+  assert.ok(restartAt >= 0, 'restart is shown')
+  assert.equal(buttons[restartAt + 1], 'Stop dev (shop · main)', 'restart sits left of stop')
+  await view.press({ label: 'Restart dev (shop · main)' })
+  assert.deepEqual(runs.at(-1), { workspaceId: 'shop-main', dir: '/shop', script: 'dev' })
+  assert.equal(view.find({ label: 'Run dev (shop · main)' }), null)
+  assert.ok(view.find({ label: 'Run build (shop · main)' }), 'other scripts keep their ▶')
 
   await view.press({ label: 'Stop dev (shop · main)' })
   assert.deepEqual(stops, [{ workspaceId: 'shop-main', dir: '/shop' }])
   assert.equal(view.find({ text: /Running:/ }), null)
   assert.ok(view.find({ label: 'Run dev (shop · main)' }))
+  assert.equal(view.find({ label: 'Stop dev (shop · main)' }), null)
+  assert.equal(view.find({ label: 'Restart dev (shop · main)' }), null)
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.refusals, [])
   await view.unmount()
@@ -145,15 +155,15 @@ test('the running script is green, and red while it stops', async () => {
     })
   })
   const tone = (label: string) => propsOf(view.tree(), 'IconButton', { label })?.tone
-  assert.equal(tone('Restart dev (shop · main)'), 'success')
   assert.equal(tone('Stop dev (shop · main)'), 'success')
+  assert.equal(tone('Restart dev (shop · main)'), 'success')
   assert.equal(tone('Run build (shop · main)'), 'success')
-  assert.equal(tone('Stop build (shop · main)'), undefined)
 
   const pressed = view.press({ label: 'Stop dev (shop · main)' })
   await new Promise((resolve) => setTimeout(resolve, 50))
-  assert.equal(tone('Restart dev (shop · main)'), 'danger')
   assert.equal(tone('Stopping dev (shop · main)'), 'danger')
+  assert.equal(tone('Restart dev (shop · main)'), 'danger')
+  assert.equal(propsOf(view.tree(), 'IconButton', { label: 'Run dev (shop · main)' }), null)
   assert.ok(view.find({ text: /Stopping: shop · main · dev/ }))
 
   finishStop(base)
