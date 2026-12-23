@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="title desc">
+  <title id="title">Front Runner</title>
+  <desc id="desc">Run your front app from Orca's sidebar: every project, every branch, one click.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#062b22"/>
+    </linearGradient>
+    <linearGradient id="logo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#047857"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#10b981" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0 H0 V40" fill="none" stroke="#ffffff" stroke-opacity="0.04" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="400" rx="24" fill="url(#sky)"/>
+  <rect width="1280" height="400" rx="24" fill="url(#grid)"/>
+  <circle cx="150" cy="200" r="190" fill="url(#glow)"/>
+
+  <!-- Logo -->
+  <g transform="translate(70 120) scale(1.25)">
+    <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#logo)"/>
+    <g stroke="#ffffff" stroke-linecap="round" stroke-width="7">
+      <line x1="22" y1="48" x2="38" y2="48" stroke-opacity="0.55"/>
+      <line x1="14" y1="64" x2="38" y2="64" stroke-opacity="0.8"/>
+      <line x1="22" y1="80" x2="38" y2="80" stroke-opacity="0.55"/>
+    </g>
+    <path d="M52 38 L98 64 L52 90 Z" fill="#ffffff" stroke="#ffffff" stroke-width="10" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Title -->
+  <g font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Inter, Helvetica, Arial, sans-serif">
+    <text x="270" y="182" font-size="68" font-weight="700" fill="#ffffff">Front Runner</text>
+    <text x="272" y="232" font-size="26" fill="#a7f3d0">Run your front app from Orca's sidebar.</text>
+    <text x="272" y="270" font-size="22" fill="#94a3b8">Every project, every branch, one click.</text>
+  </g>
+
+  <!-- A sketch of the panel -->
+  <g transform="translate(860 64)" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Inter, Helvetica, Arial, sans-serif">
+    <rect width="360" height="272" rx="16" fill="#111827" stroke="#ffffff" stroke-opacity="0.08"/>
+    <rect x="20" y="20" width="320" height="34" rx="8" fill="#1f2937"/>
+    <text x="34" y="42" font-size="15" fill="#6b7280">Search a project</text>
+
+    <!-- Project -->
+    <path d="M24 78 h10 l4 4 h14 v14 h-28 z" fill="#fbbf24"/>
+    <text x="62" y="95" font-size="17" font-weight="600" fill="#f9fafb">sonora</text>
+
+    <!-- Branch -->
+    <g transform="translate(44 112)" stroke="#9ca3af" stroke-width="2.2" fill="none" stroke-linecap="round">
+      <circle cx="4" cy="3" r="3"/>
+      <circle cx="4" cy="19" r="3"/>
+      <circle cx="16" cy="7" r="3"/>
+      <path d="M4 6 v10 M16 10 c0 6 -12 4 -12 6"/>
+    </g>
+    <text x="70" y="128" font-size="16" fill="#e5e7eb">develop · pnpm</text>
+
+    <!-- Running script -->
+    <text x="70" y="168" font-size="16" font-weight="600" fill="#34d399">dev</text>
+    <text x="70" y="187" font-size="12" fill="#6b7280">vite</text>
+    <g transform="translate(262 152)">
+      <rect width="30" height="30" rx="7" fill="none" stroke="#34d399" stroke-width="1.5"/>
+      <path d="M21 11 a7 7 0 1 0 1.5 6" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round"/>
+      <path d="M22.5 6.5 v5 h-5" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="38" width="30" height="30" rx="7" fill="none" stroke="#34d399" stroke-width="1.5"/>
+      <rect x="48" y="10" width="10" height="10" rx="1.5" fill="#34d399"/>
+    </g>
+
+    <!-- Idle script -->
+    <text x="70" y="224" font-size="16" fill="#e5e7eb">build</text>
+    <text x="70" y="243" font-size="12" fill="#6b7280">vite build</text>
+    <path d="M311 216 L323 223 L311 230 Z" fill="#34d399" stroke="#34d399" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+</svg>

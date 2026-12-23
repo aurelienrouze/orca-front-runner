@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Front Runner</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#047857"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#bg)"/>
+  <rect x="4" y="4" width="120" height="60" rx="30" fill="url(#shine)"/>
+  <!-- Speed lines: the runner. -->
+  <g stroke="#ffffff" stroke-linecap="round" stroke-width="7">
+    <line x1="22" y1="48" x2="38" y2="48" stroke-opacity="0.55"/>
+    <line x1="14" y1="64" x2="38" y2="64" stroke-opacity="0.8"/>
+    <line x1="22" y1="80" x2="38" y2="80" stroke-opacity="0.55"/>
+  </g>
+  <!-- Play. -->
+  <path d="M52 38 L98 64 L52 90 Z" fill="#ffffff" stroke="#ffffff" stroke-width="10" stroke-linejoin="round"/>
+</svg>

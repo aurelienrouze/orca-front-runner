@@ -1,26 +1,71 @@
-# Front Runner
+<p align="center">
+  <img src="docs/images/banner.svg" alt="Front Runner: run your front app from Orca's sidebar. Every project, every branch, one click." width="100%">
+</p>
 
-An [Orca](https://onorca.dev) plugin that runs your front app without typing `npm run dev`. Open the **Front Runner** panel in the right sidebar: every project open in Orca is listed, then each of its branches (worktrees), then each front package of that branch with its `package.json` scripts. Click a script to run it in a terminal of that branch's worktree.
+<p align="center">
+  <a href="https://github.com/aurelienrouze/orca-front-runner/releases"><img alt="Release" src="https://img.shields.io/github/v/release/aurelienrouze/orca-front-runner?color=10b981"></a>
+  <img alt="Orca 1.4.259+" src="https://img.shields.io/badge/Orca-1.4.259%2B-10b981">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-10b981"></a>
+</p>
 
-- **All projects, every branch.** The focused worktree's project comes first, then the others by name; branches are sorted by name too. A folder project (no Git branch) shows its workspace's name. Projects hidden in Orca's sidebar are left out. Projects, branches and packages each open and close; the focused branch, and whatever runs a script, start open, and the panel remembers what you open or close. The list is read again from disk each time the panel is shown or a worktree changes.
-- **Search.** The search field keeps the projects whose name holds what you type, with all their branches. Otherwise it keeps, in each project, the packages whose name matches, such as `react` for `react-hello-world` in a folder of apps. Branch names are not searched. Results start open.
-- **Another branch.** Running a script of a branch other than the focused one switches Orca to that worktree, where the terminal opens.
+**Front Runner** is an [Orca](https://onorca.dev) plugin that starts your front app for you. No more opening a terminal and typing `npm run dev`. Open the panel, find your project, press ▶.
 
-- **Front projects only.** A package counts as front when its `dependencies` or `devDependencies` name a front tool: Next.js, Nuxt, SvelteKit, Astro, Remix, Gatsby, SolidStart, Expo, Angular, Create React App, Vue CLI, Vite, Parcel, webpack-dev-server, Vue or Svelte (`FRONT_TOOLS` in `src/detect.ts`). The panel shows the detected tool next to each package. Branches without a front package, and projects without a front branch, are not listed; with none at all, the panel shows "No front project open in Orca." A package without scripts shows "No scripts in package.json." Orca cannot hide a plugin's sidebar icon, so the panel itself stays.
-- **Package manager.** The `packageManager` field wins when present. Otherwise the lockfile decides, in this order: `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`/`bun.lockb`, `package-lock.json`. With no lockfile, npm runs.
-- **Folders of projects.** With no workspaces declared (even with no root `package.json`), every sub folder with its own `package.json`, up to three levels down, is a project. Each runs with its own package manager and installs in its own folder. `dist`, `build`, `node_modules` and similar folders are skipped. When the projects use different package managers, each section names its own.
-- **Monorepos.** The root and every workspace package (from `workspaces` in `package.json` or from `pnpm-workspace.yaml`) are scanned. Front sub projects are listed, each in a section that opens and closes; backends are left out. The root is listed when it has scripts and a sub project is front, since it often orchestrates them (`turbo dev`). The running package, or the only one, starts open.
-- **One terminal per package and branch.** Running another script of a package closes that package's terminal in that worktree. The packages of a monorepo or a folder run side by side, each in its own terminal, and so do the branches of a project; a dev server picks another port when one is taken. The running script is green, with ▶ and ■ side by side on every script; ■ turns red while it stops. A branch that runs a script says so under its name, and the panel header lists everything running (`project · branch · script`), with *Stop all*, which stops all of it, in every worktree.
-- **Missing dependencies.** When a project has no `node_modules`, the install runs first in the same terminal.
-- **Open the browser.** When a server Front Runner starts prints its local address (such as Vite's `Local: http://localhost:5173/`) within 90 seconds, the page opens once in a tab of Orca's built-in browser in the same worktree. If that fails, it opens in your default browser. The tab goes through the `orca` command line, not a plugin API, so a future Orca could change it. Only local addresses are opened. Turn it off with *Open the browser when a server starts* in the plugin's settings.
-- **Force yes.** For 90 seconds after it starts a script, Front Runner answers `y` + Enter to every yes/no question the terminal asks, such as Angular's "Port 4200 is already in use. Would you like to use a different port? (Y/n)" or npx's "Ok to proceed? (y)". It answers each prompt once and leaves later ones to you. Turn it off with *Answer yes to prompts at launch* in the plugin's settings.
-- **Command palette.** *Front Runner: Run last script* and *Front Runner: Stop all servers*, both for the focused worktree only: the last script run there, and every package running there. Outside a front project they answer "Front Runner: no front project in this worktree."
+- [Install](#install)
+- [Use it](#use-it)
+- [What it does for you](#what-it-does-for-you)
+- [Settings](#settings)
+- [Good to know](#good-to-know)
+- [Develop](#develop)
 
-No configuration file: everything comes from `package.json`.
+## Install
 
-Needs Orca 1.4.259 or newer. Orca asks you to approve the plugin's access when you enable it: it reads your projects, workspaces and their files, shows a workspace, opens, focuses and closes terminals, reads the output of the terminals it starts and types `y` into their yes/no prompts, and keeps its own settings.
+```sh
+orca plugin install aurelienrouze/orca-front-runner
+```
 
-Limitations: local worktrees only. A worktree on an SSH host is listed with "Remote worktree, not supported." Every worktree is scanned each time the panel is shown, so a folder project with many folders (such as your home folder) makes it slower. On Windows, commands are joined with `;`, which PowerShell and Git Bash read but `cmd.exe` does not.
+You need Orca 1.4.259 or newer. When you enable it, Orca asks you to approve what the plugin may do. It reads your projects, workspaces and their files. It shows a workspace, and opens, focuses and closes terminals. It reads the output of the terminals it starts and types `y` into their yes/no prompts. It keeps its own settings.
+
+## Use it
+
+1. Click the **Front Runner** icon (▶) in Orca's right sidebar.
+2. Your projects are listed: 📁 a project, then ⎇ its branches, then its front packages and their `package.json` scripts. The project you are working on comes first and its branch is already open.
+3. Type in **Search a project** to find one by its name, or by the name of one of its packages.
+4. Press **▶** next to a script. It runs in a terminal of that branch's worktree. If that branch isn't the one on screen, Orca switches to it.
+5. While it runs, the script is green. Press **↻** to restart it or **■** to stop it.
+
+Everything that runs is listed at the top of the panel as `project · branch · script`, with a **Stop all** button.
+
+From the command palette, *Front Runner: Run last script* runs the last script again and *Front Runner: Stop all servers* stops everything. Both act on the worktree on screen only.
+
+## What it does for you
+
+- **It shows front projects only.** A package counts as front when its dependencies name a front tool: Next.js, Nuxt, SvelteKit, Astro, Remix, Gatsby, SolidStart, Expo, Angular, Create React App, Vue CLI, Vite, Parcel, webpack-dev-server, Vue or Svelte. The tool is shown next to each package. Branches and projects without one are left out, and so are projects you hid in Orca's sidebar.
+- **It picks the right package manager.** The `packageManager` field wins. Otherwise the lockfile decides, in this order: `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`/`bun.lockb`, `package-lock.json`. With no lockfile, npm runs.
+- **It installs dependencies when they're missing.** With no `node_modules`, the install runs first, in the same terminal.
+- **It handles monorepos and folders of apps.** In a monorepo (`workspaces` in `package.json`, or `pnpm-workspace.yaml`), each front package is listed, and so is the root when it orchestrates them (`turbo dev`). In a folder of independent apps, each app found up to three levels down is listed, with its own package manager. `dist`, `build`, `node_modules` and similar folders are skipped.
+- **It runs things side by side.** Each package gets its own terminal in each branch. Two apps of a monorepo, or the same app on two branches, can run at once. Running another script of a package replaces that package's terminal.
+- **It answers yes for you.** For 90 seconds after a script starts, it answers `y` + Enter to yes/no questions such as "Port 4200 is already in use. Use another port? (Y/n)". It answers each question once.
+- **It opens the page.** When the server prints its local address (such as `http://localhost:5173/`) within 90 seconds, the page opens once in Orca's browser, in the same worktree. If that fails, it opens in your default browser.
+- **It remembers your layout.** The projects, branches and packages you open or close stay that way. The list is read again each time the panel is shown, so new branches and scripts show up on their own.
+
+There is no configuration file: everything comes from `package.json`.
+
+## Settings
+
+In Orca's Settings, under Front Runner. Both are on by default.
+
+| Setting | What it does |
+| --- | --- |
+| **Answer yes to prompts at launch** | Types `y` + Enter at yes/no questions during the first 90 seconds. |
+| **Open the browser when a server starts** | Opens the server's local address once it is printed. |
+
+## Good to know
+
+- **Local worktrees only.** A worktree on an SSH host is listed with "Remote worktree, not supported."
+- **Big folders slow it down.** Every worktree is scanned each time the panel is shown. A folder project with many sub folders, such as your home folder, makes the panel slower.
+- **On Windows, commands are joined with `;`.** PowerShell and Git Bash read that, `cmd.exe` doesn't.
+- **The panel's icon always shows.** Orca can't hide a plugin's sidebar icon. With no front project open, the panel says "No front project open in Orca."
+- **The browser tab may change.** It opens through the `orca` command line, not a plugin API, so a future Orca could change how it works. If it fails, the page opens in your default browser.
 
 ## Develop
 
@@ -35,22 +80,23 @@ npm run dev          # orca plugin dev watch .: loads this folder into Orca, str
 
 Orca transpiles `src/worker.ts` and `src/panel.tsx` when it loads them, so there is no build step.
 
-- `src/detect.ts` reads `package.json` files and builds the terminal command, with no Orca API.
+- `src/detect.ts` reads `package.json` files and builds the terminal command, with no Orca API. `FRONT_TOOLS` lists the front tools.
 - `src/worker.ts` lists Orca's projects and worktrees, and manages their terminals.
 - `src/panel.tsx` draws the list and filters it (`search`).
 - `src/protocol.ts` types the requests between the panel and the worker.
+- `docs/images/` holds the logo and the banner (SVG).
 
-## Publish
+### Publish
 
 The repository must be public, with `orca-plugin.json` at its root and a license. Add the `orca-plugin` topic, then push a version tag:
 
 ```sh
 gh repo edit --add-topic orca-plugin
-git tag v0.1.0 && git push origin v0.1.0
+git tag v1.1.0 && git push origin v1.1.0
 ```
 
 The Orca community directory usually lists it within an hour. See https://onorca.dev/plugins/add.
 
 ## License
 
-MIT
+[MIT](LICENSE)
