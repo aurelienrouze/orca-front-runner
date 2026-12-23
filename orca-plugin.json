@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "front-runner",
   "name": "Front Runner",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Run your front app from the sidebar: every project and branch open in Orca, a search, and one click to run, restart or stop its package.json scripts.",
   "author": {
     "name": "aurelienrouze",
